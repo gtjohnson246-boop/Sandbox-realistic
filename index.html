@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Realistic Hand Sandbox</title>
+  <title>Realistic 3D Hand Sandbox</title>
   <style>
     body {
       margin: 0;
       overflow: hidden;
       font-family: system-ui, -apple-system, Arial, sans-serif;
-      background: #090c10;
+      background: #0b0e13;
       user-select: none;
     }
     #overlay {
@@ -19,20 +19,20 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: rgba(8, 11, 16, 0.72);
-      color: #f3f5f8;
+      background: rgba(8, 12, 18, 0.72);
+      color: #f4f6f8;
       text-align: center;
       cursor: pointer;
       z-index: 10;
     }
     #overlay h1 {
       margin: 0 0 10px;
-      font-size: 1.9rem;
+      font-size: 2rem;
       font-weight: 600;
     }
     #overlay p {
       margin: 4px 0;
-      font-size: 0.96rem;
+      font-size: 0.98rem;
       opacity: 0.9;
     }
     #crosshair {
@@ -44,7 +44,7 @@
       margin: -3px 0 0 -3px;
       border-radius: 50%;
       background: rgba(255, 255, 255, 0.85);
-      box-shadow: 0 0 4px rgba(0, 0, 0, 0.85);
+      box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
       pointer-events: none;
       z-index: 5;
       display: none;
@@ -53,7 +53,7 @@
       position: absolute;
       top: 14px;
       left: 14px;
-      color: #f3f5f8;
+      color: #f4f6f8;
       background: rgba(10, 14, 20, 0.55);
       border: 1px solid rgba(255, 255, 255, 0.14);
       padding: 8px 12px;
@@ -66,7 +66,7 @@
     #hit-flash {
       position: absolute;
       inset: 0;
-      background: radial-gradient(circle, rgba(255, 80, 60, 0.04) 40%, rgba(215, 40, 30, 0.34) 100%);
+      background: radial-gradient(circle, rgba(255, 90, 70, 0.05) 35%, rgba(220, 45, 35, 0.35) 100%);
       pointer-events: none;
       opacity: 0;
       transition: opacity 0.12s ease-out;
@@ -76,9 +76,9 @@
 </head>
 <body oncontextmenu="return false;">
   <div id="overlay">
-    <h1>Realistic Hand Sandbox</h1>
+    <h1>Realistic 3D Hand Sandbox</h1>
     <p>Click to play</p>
-    <p><b>WASD</b> Move &bull; <b>Mouse / Mousepad</b> Look &amp; Aim Hand &bull; <b>Left Click</b> Swing</p>
+    <p><b>WASD</b> Move &bull; <b>Mouse / Mousepad</b> Look &amp; Aim Hands &bull; <b>Left / Right Click</b> Hit</p>
     <p><b>Space</b> Jump &bull; <b>Esc</b> Unlock Mouse</p>
   </div>
   <div id="crosshair"></div>
@@ -96,123 +96,66 @@
   <script type="module">
     import * as THREE from 'three';
 
-    // --- Procedural Skin & Surface Maps ---
-    function createSkinMaps() {
-      const size = 512;
-      const colorCanvas = document.createElement('canvas');
-      colorCanvas.width = size;
-      colorCanvas.height = size;
-      const cCtx = colorCanvas.getContext('2d');
+    // --- Procedural PBR Textures for Realistic Surfaces ---
+    function createNoiseTexture(baseHex, grainHex, repeatX, repeatY, bumpScale = false) {
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
 
-      const grad = cCtx.createLinearGradient(0, 0, size, size);
-      grad.addColorStop(0, '#dfa986');
-      grad.addColorStop(0.5, '#cf936e');
-      grad.addColorStop(1, '#b87a58');
-      cCtx.fillStyle = grad;
-      cCtx.fillRect(0, 0, size, size);
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, size, size);
 
-      const bumpCanvas = document.createElement('canvas');
-      bumpCanvas.width = size;
-      bumpCanvas.height = size;
-      const bCtx = bumpCanvas.getContext('2d');
-      bCtx.fillStyle = '#808080';
-      bCtx.fillRect(0, 0, size, size);
-
-      // Fine skin pores & creases
-      for (let i = 0; i < 9000; i++) {
+      for (let i = 0; i < 4500; i++) {
         const x = Math.random() * size;
         const y = Math.random() * size;
-        const r = 0.4 + Math.random() * 1.4;
-        cCtx.fillStyle = i % 2 === 0 ? 'rgba(120, 68, 45, 0.08)' : 'rgba(255, 224, 198, 0.07)';
-        cCtx.beginPath();
-        cCtx.arc(x, y, r, 0, Math.PI * 2);
-        cCtx.fill();
-
-        bCtx.fillStyle = i % 2 === 0 ? 'rgba(95, 95, 95, 0.22)' : 'rgba(155, 155, 155, 0.14)';
-        bCtx.beginPath();
-        bCtx.arc(x, y, r, 0, Math.PI * 2);
-        bCtx.fill();
+        const r = 0.6 + Math.random() * 2.2;
+        ctx.fillStyle = grainHex;
+        ctx.globalAlpha = 0.05 + Math.random() * 0.14;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
       }
 
-      // Subtle dorsal veins
-      cCtx.strokeStyle = 'rgba(92, 118, 148, 0.14)';
-      cCtx.lineWidth = 2.2;
-      for (let v = 0; v < 3; v++) {
-        cCtx.beginPath();
-        const startX = 140 + v * 75;
-        cCtx.moveTo(startX, size);
-        cCtx.bezierCurveTo(startX - 18, size * 0.65, startX + 20, size * 0.4, startX - 6, size * 0.15);
-        cCtx.stroke();
+      if (bumpScale) {
+        ctx.globalAlpha = 0.08;
+        ctx.strokeStyle = '#ffffff';
+        for (let y = 0; y < size; y += 8) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(size, y);
+          ctx.stroke();
+        }
       }
 
-      const colorTex = new THREE.CanvasTexture(colorCanvas);
-      colorTex.colorSpace = THREE.SRGBColorSpace;
-      colorTex.wrapS = colorTex.wrapT = THREE.RepeatWrapping;
-
-      const bumpTex = new THREE.CanvasTexture(bumpCanvas);
-      bumpTex.colorSpace = THREE.NoColorSpace;
-      bumpTex.wrapS = bumpTex.wrapT = THREE.RepeatWrapping;
-
-      return { colorTex, bumpTex };
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+      tex.colorSpace = bumpScale ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+      return tex;
     }
 
-    function createTerrainMaps() {
-      const size = 512;
-      const cCanvas = document.createElement('canvas');
-      cCanvas.width = size;
-      cCanvas.height = size;
-      const cCtx = cCanvas.getContext('2d');
-      cCtx.fillStyle = '#48593d';
-      cCtx.fillRect(0, 0, size, size);
+    const groundColorMap = createNoiseTexture('#4f6b3e', '#2d3f22', 28, 28, false);
+    const groundBumpMap = createNoiseTexture('#808080', '#202020', 28, 28, true);
 
-      const bCanvas = document.createElement('canvas');
-      bCanvas.width = size;
-      bCanvas.height = size;
-      const bCtx = bCanvas.getContext('2d');
-      bCtx.fillStyle = '#808080';
-      bCtx.fillRect(0, 0, size, size);
+    const skinColorMap = createNoiseTexture('#d8a17e', '#9c6648', 2, 2, false);
+    const skinBumpMap = createNoiseTexture('#808080', '#404040', 3, 3, true);
 
-      for (let i = 0; i < 12000; i++) {
-        const x = Math.random() * size;
-        const y = Math.random() * size;
-        const r = 0.8 + Math.random() * 3.5;
-        cCtx.fillStyle = i % 3 === 0 ? 'rgba(32, 42, 26, 0.22)' : 'rgba(112, 128, 92, 0.15)';
-        cCtx.beginPath();
-        cCtx.arc(x, y, r, 0, Math.PI * 2);
-        cCtx.fill();
-
-        bCtx.fillStyle = i % 2 === 0 ? 'rgba(50, 50, 50, 0.25)' : 'rgba(200, 200, 200, 0.2)';
-        bCtx.beginPath();
-        bCtx.arc(x, y, r, 0, Math.PI * 2);
-        bCtx.fill();
-      }
-
-      const colorTex = new THREE.CanvasTexture(cCanvas);
-      colorTex.colorSpace = THREE.SRGBColorSpace;
-      colorTex.wrapS = colorTex.wrapT = THREE.RepeatWrapping;
-      colorTex.repeat.set(36, 36);
-
-      const bumpTex = new THREE.CanvasTexture(bCanvas);
-      bumpTex.colorSpace = THREE.NoColorSpace;
-      bumpTex.wrapS = bumpTex.wrapT = THREE.RepeatWrapping;
-      bumpTex.repeat.set(36, 36);
-
-      return { colorTex, bumpTex };
-    }
-
-    const { colorTex: skinColorTex, bumpTex: skinBumpTex } = createSkinMaps();
-    const { colorTex: groundColorTex, bumpTex: groundBumpTex } = createTerrainMaps();
+    const propColorMap = createNoiseTexture('#6e685f', '#2c2925', 2, 2, false);
+    const propBumpMap = createNoiseTexture('#808080', '#252525', 2, 2, true);
 
     // --- Scene, Camera, Renderer ---
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x9cb2c4);
-    scene.fog = new THREE.FogExp2(0x9cb2c4, 0.016);
+    scene.background = new THREE.Color(0x9fb6c8);
+    scene.fog = new THREE.FogExp2(0x9fb6c8, 0.018);
 
     const camera = new THREE.PerspectiveCamera(
-      70,
+      72,
       window.innerWidth / window.innerHeight,
-      0.06,
-      260
+      0.08,
+      250
     );
     camera.rotation.order = 'YXZ';
     camera.position.set(0, 1.7, 7);
@@ -224,58 +167,57 @@
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.05;
     document.body.appendChild(renderer.domElement);
 
-    // --- Lighting ---
-    scene.add(new THREE.HemisphereLight(0xd6e6f5, 0x384430, 0.9));
+    // --- Realistic Lighting ---
+    const hemiLight = new THREE.HemisphereLight(0xcfe0f0, 0x3b4832, 0.85);
+    scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff0d8, 2.3);
-    sunLight.position.set(16, 26, 14);
+    const sunLight = new THREE.DirectionalLight(0xfff1dc, 2.2);
+    sunLight.position.set(18, 28, 16);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = 85;
-    const shadowExtent = 28;
-    sunLight.shadow.camera.left = -shadowExtent;
-    sunLight.shadow.camera.right = shadowExtent;
-    sunLight.shadow.camera.top = shadowExtent;
-    sunLight.shadow.camera.bottom = -shadowExtent;
-    sunLight.shadow.bias = -0.0004;
+    sunLight.shadow.camera.far = 90;
+    const d = 30;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.bias = -0.0005;
     scene.add(sunLight);
 
-    // --- Ground ---
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(160, 160),
-      new THREE.MeshStandardMaterial({
-        map: groundColorTex,
-        bumpMap: groundBumpTex,
-        bumpScale: 0.12,
-        roughness: 0.92,
-        metalness: 0.02
-      })
-    );
+    // --- Ground Map ---
+    const groundMat = new THREE.MeshStandardMaterial({
+      map: groundColorMap,
+      bumpMap: groundBumpMap,
+      bumpScale: 0.08,
+      roughness: 0.92,
+      metalness: 0.02
+    });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);
 
-    // --- Targets on Map ---
+    // --- Interactive Map Targets ---
     const targets = [];
-    const targetConfigs = [
-      { pos: [0, 1.0, -4], color: 0xc97b63 },
-      { pos: [4.2, 1.0, -5.5], color: 0x6f8fa8 },
-      { pos: [-4.2, 1.0, -5.5], color: 0xb88e56 },
-      { pos: [0, 1.0, -10.5], color: 0x82759c }
+    const targetSpawns = [
+      { pos: [0, 1.0, -4], tint: 0xd98a6c },
+      { pos: [4.5, 1.0, -5.5], tint: 0x7b9eb8 },
+      { pos: [-4.5, 1.0, -5.5], tint: 0xc49a5a },
+      { pos: [0, 1.0, -10.5], tint: 0x8e7fa8 }
     ];
 
-    targetConfigs.forEach(({ pos, color }) => {
+    targetSpawns.forEach(({ pos, tint }) => {
       const mat = new THREE.MeshStandardMaterial({
-        map: groundColorTex,
-        bumpMap: groundBumpTex,
+        map: propColorMap,
+        bumpMap: propBumpMap,
         bumpScale: 0.05,
-        color,
-        roughness: 0.74,
-        metalness: 0.06
+        color: tint,
+        roughness: 0.72,
+        metalness: 0.08
       });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.0, 1.3), mat);
       mesh.position.set(pos[0], pos[1], pos[2]);
@@ -285,139 +227,107 @@
 
       targets.push({
         mesh,
-        baseColor: color,
+        baseColor: tint,
         velocity: new THREE.Vector3(),
         flashTimer: 0,
-        attackCooldown: 1.6
+        attackCooldown: 1.5
       });
     });
 
-    // --- Single Organically Sculpted Right Hand ---
-    const skinMat = new THREE.MeshPhysicalMaterial({
-      map: skinColorTex,
-      bumpMap: skinBumpTex,
-      bumpScale: 0.018,
-      roughness: 0.54,
-      metalness: 0.0,
-      clearcoat: 0.12,
-      clearcoatRoughness: 0.65
+    // --- Realistic Articulated Hands (Palm, Thumb, Fingers + Forearm) ---
+    const handsGroup = new THREE.Group();
+    const skinMat = new THREE.MeshStandardMaterial({
+      map: skinColorMap,
+      bumpMap: skinBumpMap,
+      bumpScale: 0.015,
+      roughness: 0.58,
+      metalness: 0.02
+    });
+    const cuffMat = new THREE.MeshStandardMaterial({
+      map: propColorMap,
+      bumpMap: propBumpMap,
+      bumpScale: 0.02,
+      color: 0x262d36,
+      roughness: 0.85,
+      metalness: 0.05
     });
 
-    const handRoot = new THREE.Group();
-    handRoot.position.set(0.24, -0.28, -0.44);
+    function createArticulatedHand(side) {
+      const root = new THREE.Group();
+      root.position.set(side * 0.38, -0.32, -0.48);
 
-    const handPivot = new THREE.Group();
-    handRoot.add(handPivot);
+      const pivot = new THREE.Group();
+      root.add(pivot);
 
-    function createOrganicTube(points, radiusStart, radiusEnd, tubularSegments = 24, radialSegments = 16) {
-      const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-      const geo = new THREE.TubeGeometry(curve, tubularSegments, 1.0, radialSegments, false);
-      const posAttr = geo.attributes.position;
-      const v = new THREE.Vector3();
-      const center = new THREE.Vector3();
+      // Forearm & cuff
+      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.078, 0.36, 16), skinMat);
+      forearm.rotation.x = Math.PI / 2 - 0.14;
+      forearm.position.set(0, -0.02, 0.14);
+      forearm.castShadow = true;
+      pivot.add(forearm);
 
-      for (let i = 0; i < posAttr.count; i++) {
-        const ringIndex = Math.floor(i / (radialSegments + 1));
-        const t = Math.min(ringIndex / tubularSegments, 1);
-        curve.getPointAt(t, center);
-        const radius = THREE.MathUtils.lerp(radiusStart, radiusEnd, t) * (1.0 - 0.15 * Math.pow(t, 4));
-        v.fromBufferAttribute(posAttr, i).sub(center).multiplyScalar(radius).add(center);
-        posAttr.setXYZ(i, v.x, v.y, v.z);
-      }
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.082, 0.09, 16), cuffMat);
+      cuff.rotation.x = Math.PI / 2 - 0.14;
+      cuff.position.set(0, -0.025, 0.27);
+      cuff.castShadow = true;
+      pivot.add(cuff);
 
-      geo.computeVertexNormals();
-      const mesh = new THREE.Mesh(geo, skinMat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      return mesh;
+      // Sculpted palm
+      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.042, 0.13), skinMat);
+      palm.position.set(0, 0, -0.09);
+      palm.castShadow = true;
+      pivot.add(palm);
+
+      // Four fingers with two segments each
+      const fingerOffsetsX = [-0.042, -0.014, 0.014, 0.042];
+      const fingerLengths = [0.068, 0.082, 0.078, 0.062];
+
+      fingerOffsetsX.forEach((fx, idx) => {
+        const len = fingerLengths[idx];
+        const prox = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.013, len * 0.58, 10), skinMat);
+        prox.rotation.x = Math.PI / 2 + 0.16;
+        prox.position.set(fx, -0.004, -0.155 - len * 0.25);
+        prox.castShadow = true;
+        pivot.add(prox);
+
+        const dist = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.012, len * 0.46, 10), skinMat);
+        dist.rotation.x = Math.PI / 2 + 0.38;
+        dist.position.set(fx, -0.015, -0.155 - len * 0.62);
+        dist.castShadow = true;
+        pivot.add(dist);
+      });
+
+      // Thumb
+      const thumb = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.015, 0.075, 10), skinMat);
+      thumb.rotation.set(Math.PI / 2 + 0.2, 0, side * -0.58);
+      thumb.position.set(-side * 0.062, -0.006, -0.115);
+      thumb.castShadow = true;
+      pivot.add(thumb);
+
+      // Immediate contact hitbox at front of hand
+      const hitboxMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.24, 0.32),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hitboxMesh.position.set(0, -0.01, -0.22);
+      pivot.add(hitboxMesh);
+
+      return {
+        side,
+        root,
+        pivot,
+        hitboxMesh,
+        swinging: false,
+        swingProgress: 0,
+        hitConnectedThisSwing: false,
+        bendDownAmount: 0
+      };
     }
 
-    // Smooth forearm flowing into wrist and palm
-    const forearmMesh = createOrganicTube(
-      [
-        [0.02, -0.04, 0.34],
-        [0.01, -0.015, 0.14],
-        [0.0, -0.005, -0.02]
-      ],
-      0.072,
-      0.056,
-      20,
-      20
-    );
-    handPivot.add(forearmMesh);
-
-    // Smooth sculpted palm volume (deformed sphere for organic contours)
-    const palmGeo = new THREE.SphereGeometry(0.075, 28, 24);
-    palmGeo.scale(1.12, 0.42, 1.28);
-    palmGeo.computeVertexNormals();
-    const palmMesh = new THREE.Mesh(palmGeo, skinMat);
-    palmMesh.position.set(0, -0.004, -0.115);
-    palmMesh.castShadow = true;
-    palmMesh.receiveShadow = true;
-    handPivot.add(palmMesh);
-
-    // Four naturally curved, tapering fingers
-    const fingers = [
-      // Index
-      [
-        [-0.046, -0.004, -0.185],
-        [-0.048, -0.01, -0.225],
-        [-0.049, -0.024, -0.262],
-        [-0.049, -0.042, -0.288]
-      ],
-      // Middle
-      [
-        [-0.016, -0.003, -0.192],
-        [-0.017, -0.011, -0.236],
-        [-0.017, -0.026, -0.276],
-        [-0.017, -0.046, -0.304]
-      ],
-      // Ring
-      [
-        [0.014, -0.004, -0.188],
-        [0.015, -0.012, -0.23],
-        [0.015, -0.027, -0.268],
-        [0.015, -0.045, -0.294]
-      ],
-      // Pinky
-      [
-        [0.042, -0.006, -0.178],
-        [0.045, -0.014, -0.212],
-        [0.046, -0.028, -0.242],
-        [0.046, -0.043, -0.264]
-      ]
-    ];
-
-    fingers.forEach((pts, idx) => {
-      const baseR = idx === 3 ? 0.0125 : 0.015;
-      const tipR = idx === 3 ? 0.0085 : 0.0105;
-      handPivot.add(createOrganicTube(pts, baseR, tipR, 18, 14));
-    });
-
-    // Opposable curved thumb
-    const thumbMesh = createOrganicTube(
-      [
-        [-0.064, -0.008, -0.105],
-        [-0.086, -0.014, -0.145],
-        [-0.092, -0.026, -0.182],
-        [-0.082, -0.04, -0.208]
-      ],
-      0.018,
-      0.012,
-      18,
-      14
-    );
-    handPivot.add(thumbMesh);
-
-    // Hitbox at front of the hand for immediate contact detection
-    const hitboxMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.26, 0.22, 0.3),
-      new THREE.MeshBasicMaterial({ visible: false })
-    );
-    hitboxMesh.position.set(-0.01, -0.015, -0.22);
-    handPivot.add(hitboxMesh);
-
-    camera.add(handRoot);
+    const leftHand = createArticulatedHand(-1);
+    const rightHand = createArticulatedHand(1);
+    handsGroup.add(leftHand.root, rightHand.root);
+    camera.add(handsGroup);
 
     // --- UI & Input ---
     const overlay = document.getElementById('overlay');
@@ -460,30 +370,30 @@
       handAimY = THREE.MathUtils.clamp(handAimY - e.movementY * 0.00045, -0.08, 0.08);
     });
 
-    let swinging = false;
-    let swingProgress = 0;
-    let hitConnectedThisSwing = false;
-    let bendDownAmount = 0;
+    function startSwing(hand) {
+      if (!isLocked) return;
+      hand.swinging = true;
+      hand.swingProgress = 0;
+      hand.hitConnectedThisSwing = false;
+    }
 
     document.addEventListener('mousedown', (e) => {
       if (!isLocked) return;
-      if (e.button === 0) {
-        swinging = true;
-        swingProgress = 0;
-        hitConnectedThisSwing = false;
-      }
+      if (e.button === 0) startSwing(rightHand);
+      if (e.button === 2) startSwing(leftHand);
     });
 
     function triggerPlayerGotHit(knockbackDir) {
       timesGotHit++;
       gotHitCountEl.textContent = timesGotHit;
 
-      // Hand bends down a little bit when you get hit
-      bendDownAmount = Math.max(bendDownAmount, 0.58);
+      // Getting hit bends both hands down a little bit
+      leftHand.bendDownAmount = Math.max(leftHand.bendDownAmount, 0.55);
+      rightHand.bendDownAmount = Math.max(rightHand.bendDownAmount, 0.55);
 
       camera.position.addScaledVector(knockbackDir, 0.5);
-      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -76, 76);
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -76, 76);
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -68, 68);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -68, 68);
 
       hitFlash.style.opacity = '1';
       setTimeout(() => {
@@ -502,40 +412,38 @@
     const moveSpeed = 5.5;
     const eyeHeight = 1.7;
     let onGround = true;
-    let bobX = 0;
-    let bobY = 0;
     let bobTime = 0;
 
     const handBox = new THREE.Box3();
     const targetBox = new THREE.Box3();
     const clock = new THREE.Clock();
 
-    function updateHand(dt) {
+    function updateHand(hand, dt) {
       let swingPitch = 0;
       let swingForward = 0;
       let swingSide = 0;
 
-      if (swinging) {
-        swingProgress += dt * 5.4;
-        const t = Math.min(swingProgress, 1);
+      if (hand.swinging) {
+        hand.swingProgress += dt * 5.4;
+        const t = Math.min(hand.swingProgress, 1);
         const arc = Math.sin(t * Math.PI);
 
         swingPitch = -arc * 0.62;
         swingForward = -arc * 0.34;
-        swingSide = -arc * 0.12;
+        swingSide = -hand.side * arc * 0.12;
 
         camera.updateMatrixWorld();
-        handBox.setFromObject(hitboxMesh);
+        handBox.setFromObject(hand.hitboxMesh);
 
         for (const target of targets) {
           targetBox.setFromObject(target.mesh);
-          if (handBox.intersectsBox(targetBox) && !hitConnectedThisSwing) {
-            hitConnectedThisSwing = true;
+          if (handBox.intersectsBox(targetBox) && !hand.hitConnectedThisSwing) {
+            hand.hitConnectedThisSwing = true;
             hitsLanded++;
             hitsCountEl.textContent = hitsLanded;
 
-            // Hitting hand bends downward upon contact
-            bendDownAmount = 0.72;
+            // Hitting hand bends downward on contact
+            hand.bendDownAmount = 0.72;
 
             const pushDir = new THREE.Vector3()
               .subVectors(target.mesh.position, camera.position)
@@ -548,21 +456,21 @@
         }
 
         if (t >= 1) {
-          swinging = false;
-          swingProgress = 0;
+          hand.swinging = false;
+          hand.swingProgress = 0;
         }
       }
 
-      bendDownAmount = THREE.MathUtils.lerp(bendDownAmount, 0, dt * 9);
+      hand.bendDownAmount = THREE.MathUtils.lerp(hand.bendDownAmount, 0, dt * 9);
       handAimX = THREE.MathUtils.lerp(handAimX, 0, dt * 4);
       handAimY = THREE.MathUtils.lerp(handAimY, 0, dt * 4);
 
-      handRoot.position.x = 0.24 + handAimX + swingSide + bobX;
-      handRoot.position.y = -0.28 + handAimY - bendDownAmount * 0.13 + bobY;
-      handRoot.position.z = -0.44 + swingForward;
+      hand.root.position.x = hand.side * 0.38 + handAimX + swingSide;
+      hand.root.position.y = -0.32 + handAimY - hand.bendDownAmount * 0.13;
+      hand.root.position.z = -0.48 + swingForward;
 
-      handPivot.rotation.x = swingPitch + bendDownAmount * 0.65;
-      handPivot.rotation.y = -0.14 - handAimX * 0.75;
+      hand.pivot.rotation.x = swingPitch + hand.bendDownAmount * 0.65;
+      hand.pivot.rotation.y = -hand.side * 0.1 - handAimX * 0.75;
     }
 
     function animate() {
@@ -585,8 +493,8 @@
           camera.position.add(moveDir);
         }
 
-        camera.position.x = THREE.MathUtils.clamp(camera.position.x, -76, 76);
-        camera.position.z = THREE.MathUtils.clamp(camera.position.z, -76, 76);
+        camera.position.x = THREE.MathUtils.clamp(camera.position.x, -68, 68);
+        camera.position.z = THREE.MathUtils.clamp(camera.position.z, -68, 68);
 
         if (keys['Space'] && onGround) {
           velocityY = jumpStrength;
@@ -603,15 +511,16 @@
 
         if (isMoving && onGround) {
           bobTime += dt * 9.5;
-          bobY = Math.sin(bobTime) * 0.015;
-          bobX = Math.cos(bobTime * 0.5) * 0.008;
+          handsGroup.position.y = Math.sin(bobTime) * 0.018;
+          handsGroup.position.x = Math.cos(bobTime * 0.5) * 0.01;
         } else {
-          bobY = THREE.MathUtils.lerp(bobY, 0, dt * 8);
-          bobX = THREE.MathUtils.lerp(bobX, 0, dt * 8);
+          handsGroup.position.y = THREE.MathUtils.lerp(handsGroup.position.y, 0, dt * 8);
+          handsGroup.position.x = THREE.MathUtils.lerp(handsGroup.position.x, 0, dt * 8);
         }
       }
 
-      updateHand(dt);
+      updateHand(leftHand, dt);
+      updateHand(rightHand, dt);
 
       for (const target of targets) {
         if (target.flashTimer > 0) {
@@ -623,8 +532,8 @@
 
         target.mesh.position.addScaledVector(target.velocity, dt);
         target.velocity.multiplyScalar(Math.pow(0.04, dt));
-        target.mesh.position.x = THREE.MathUtils.clamp(target.mesh.position.x, -75, 75);
-        target.mesh.position.z = THREE.MathUtils.clamp(target.mesh.position.z, -75, 75);
+        target.mesh.position.x = THREE.MathUtils.clamp(target.mesh.position.x, -67, 67);
+        target.mesh.position.z = THREE.MathUtils.clamp(target.mesh.position.z, -67, 67);
 
         if (isLocked) {
           target.attackCooldown -= dt;
