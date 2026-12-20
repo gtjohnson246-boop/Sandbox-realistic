@@ -178,9 +178,9 @@
     document.body.appendChild(renderer.domElement);
 
     // --- Lighting ---
-    scene.add(new THREE.HemisphereLight(0xdbe9f6, 0x384430, 0.85));
+    scene.add(new THREE.HemisphereLight(0xdbe9f6, 0x384430, 0.8));
 
-    const sunLight = new THREE.DirectionalLight(0xfff1dc, 1.8);
+    const sunLight = new THREE.DirectionalLight(0xfff1dc, 1.6);
     sunLight.position.set(16, 26, 14);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
@@ -242,16 +242,44 @@
       });
     });
 
-    // --- Hand Setup from male_hand_gltf/scene.gltf ---
+    // --- Hand Setup from male_hand_gltf ---
     const handsGroup = new THREE.Group();
     camera.add(handsGroup);
 
-    // Adjust these if the hand's local axis points differently
     const MODEL_ROT_X = -Math.PI / 2;
     const MODEL_ROT_Y = Math.PI;
     const MODEL_ROT_Z = 0;
 
-    function prepareHandModel(modelObject, targetSize = 0.28) {
+    function applyTextureToHandMeshes(rootObj, texture) {
+      rootObj.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+
+          const baseMat = child.material ? child.material.clone() : new THREE.MeshStandardMaterial();
+          const chosenMap = texture || baseMat.map || null;
+
+          if (chosenMap) {
+            chosenMap.colorSpace = THREE.SRGBColorSpace;
+            chosenMap.flipY = false;
+            chosenMap.needsUpdate = true;
+          }
+
+          const skinMat = new THREE.MeshStandardMaterial({
+            map: chosenMap,
+            color: chosenMap ? 0xffffff : 0xd99b76,
+            roughness: 0.58,
+            metalness: 0.0,
+            vertexColors: false,
+            side: THREE.DoubleSide
+          });
+
+          child.material = skinMat;
+        }
+      });
+    }
+
+    function prepareHandModel(modelObject, texture, targetSize = 0.28) {
       const wrapper = new THREE.Group();
       modelObject.rotation.set(MODEL_ROT_X, MODEL_ROT_Y, MODEL_ROT_Z);
       wrapper.add(modelObject);
@@ -270,28 +298,7 @@
       scaledBox.getCenter(center);
       modelObject.position.sub(center.divideScalar(scaleFactor));
 
-      wrapper.traverse((child) => {
-        if (child.isMesh) {
-          child.castShadow = true;
-          child.receiveShadow = true;
-          if (child.material) {
-            // Clone material and ensure solid skin rendering without overexposure
-            const mat = child.material.clone();
-            if (mat.map) {
-              mat.map.colorSpace = THREE.SRGBColorSpace;
-              mat.map.needsUpdate = true;
-            }
-            if ('transmission' in mat) mat.transmission = 0;
-            if ('opacity' in mat && mat.opacity < 1) mat.opacity = 1;
-            mat.transparent = false;
-            mat.roughness = Math.max(mat.roughness ?? 0.6, 0.45);
-            mat.metalness = 0.0;
-            mat.needsUpdate = true;
-            child.material = mat;
-          }
-        }
-      });
-
+      applyTextureToHandMeshes(wrapper, texture);
       return wrapper;
     }
 
@@ -316,7 +323,7 @@
       } else {
         const fallback = new THREE.Mesh(
           new THREE.SphereGeometry(0.07, 20, 16),
-          new THREE.MeshStandardMaterial({ color: 0xd8a17e, roughness: 0.6 })
+          new THREE.MeshStandardMaterial({ color: 0xd99b76, roughness: 0.6 })
         );
         fallback.scale.set(1.0, 0.45, 1.4);
         pivot.add(fallback);
@@ -347,28 +354,47 @@
     let leftHand = null;
     let rightHand = null;
 
-    const loader = new GLTFLoader();
-    loader.load(
-      './male_hand_gltf/scene.gltf',
-      (gltf) => {
-        const handTemplate = prepareHandModel(gltf.scene, 0.28);
+    const texLoader = new THREE.TextureLoader();
+    const gltfLoader = new GLTFLoader();
 
-        leftHand = buildHandController(-1, handTemplate);
-        rightHand = buildHandController(1, handTemplate);
-        handsGroup.add(leftHand.root, rightHand.root);
-
-        statusNote.textContent = 'Loaded male_hand_gltf/scene.gltf successfully.';
+    texLoader.load(
+      './male_hand_gltf/textures/default_tex0_baseColor.jpeg',
+      (loadedTex) => {
+        loadedTex.colorSpace = THREE.SRGBColorSpace;
+        loadedTex.flipY = false;
+        loadHandGltf(loadedTex);
       },
       undefined,
       () => {
-        leftHand = buildHandController(-1, null);
-        rightHand = buildHandController(1, null);
-        handsGroup.add(leftHand.root, rightHand.root);
-
-        statusNote.textContent =
-          'Could not find ./male_hand_gltf/scene.gltf yet (using placeholder). Extract male_hand_gltf.zip into ./male_hand_gltf/.';
+        loadHandGltf(null);
       }
     );
+
+    function loadHandGltf(handTexture) {
+      gltfLoader.load(
+        './male_hand_gltf/scene.gltf',
+        (gltf) => {
+          const handTemplate = prepareHandModel(gltf.scene, handTexture, 0.28);
+
+          leftHand = buildHandController(-1, handTemplate);
+          rightHand = buildHandController(1, handTemplate);
+          handsGroup.add(leftHand.root, rightHand.root);
+
+          statusNote.textContent = handTexture
+            ? 'Loaded male_hand_gltf with baseColor texture.'
+            : 'Loaded male_hand_gltf (using skin color fallback).';
+        },
+        undefined,
+        () => {
+          leftHand = buildHandController(-1, null);
+          rightHand = buildHandController(1, null);
+          handsGroup.add(leftHand.root, rightHand.root);
+
+          statusNote.textContent =
+            'Could not find ./male_hand_gltf/scene.gltf yet. Extract male_hand_gltf.zip into ./male_hand_gltf/.';
+        }
+      );
+    }
 
     // --- UI & Input ---
     const overlay = document.getElementById('overlay');
