@@ -286,3 +286,291 @@ camera.updateProjectionMatrix();
 renderer.setSize(window.innerWidth, window.innerHeight);
 });
 animate();
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>3D Hand Physics Sandbox</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #87CEEB; font-family: sans-serif; user-select: none; }
+    #ui {
+      position: absolute; top: 12px; left: 12px; color: #111;
+      background: rgba(255, 255, 255, 0.75); padding: 10px 14px; border-radius: 8px;
+      pointer-events: none; font-size: 14px; line-height: 1.4;
+    }
+    #controls {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 10px; z-index: 10;
+    }
+    button {
+      padding: 12px 18px; font-size: 15px; font-weight: bold; border: none;
+      border-radius: 8px; background: #222; color: #fff; cursor: pointer;
+    }
+    button:active { background: #555; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="ui">
+    <b>3D Hand Sandbox</b><br>
+    • Move Mouse / Drag Finger: Move Active Hand<br>
+    • Left-Click / Thrust: Strike Forward<br>
+    • E / Switch Hand: Swap Left & Right Hand<br>
+    • Hold Right-Click: Look Around | WASD + Space: Walk & Jump
+  </div>
+
+  <div id="controls">
+    <button id="switchBtn">Switch Hand (Right)</button>
+    <button id="thrustBtn">Thrust / Hit</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // 1. Scene, Camera & Renderer
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87CEEB);
+
+    const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 2, 5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    // Lighting
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 1.2);
+    scene.add(hemiLight);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(5, 10, 7);
+    scene.add(dirLight);
+
+    // 2. Sandbox Map (Floor, Grid & Perimeter Walls)
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(50, 50),
+      new THREE.MeshStandardMaterial({ color: 0x2e7d32 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+    scene.add(new THREE.GridHelper(50, 50, 0x000000, 0x1b5e20));
+
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x808080 });
+    const walls = [
+      { pos: [0, 2.5, -25], size: [50, 5, 1] },
+      { pos: [0, 2.5, 25], size: [50, 5, 1] },
+      { pos: [-25, 2.5, 0], size: [1, 5, 50] },
+      { pos: [25, 2.5, 0], size: [1, 5, 50] }
+    ];
+    walls.forEach(w => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...w.size), wallMat);
+      mesh.position.set(...w.pos);
+      scene.add(mesh);
+    });
+
+    // 3. Articulated Hand Factory (Wrist Pivot + Palm + Hitbox Wireframe)
+    function createHand(colorHex, hitboxColor) {
+      const root = new THREE.Group(); // Wrist joint position
+
+      // Wrist sphere
+      const skinMat = new THREE.MeshStandardMaterial({ color: colorHex });
+      const wrist = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), skinMat);
+      root.add(wrist);
+
+      // Palm/Hand mesh extending forward from wrist so rotation bends it downward
+      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.22), skinMat);
+      palm.position.set(0, 0, -0.11);
+      root.add(palm);
+
+      // Hitbox wireframe
+      const hitboxGeo = new THREE.SphereGeometry(0.16, 10, 10);
+      const hitboxMat = new THREE.MeshBasicMaterial({ color: hitboxColor, wireframe: true });
+      const hitbox = new THREE.Mesh(hitboxGeo, hitboxMat);
+      hitbox.position.set(0, 0, -0.1);
+      root.add(hitbox);
+
+      scene.add(root);
+      return {
+        mesh: root,
+        hitboxMat,
+        defaultHitboxColor: hitboxColor,
+        offset: new THREE.Vector3(0, -0.25, -0.75),
+        bendAngle: 0,
+        radius: 0.16
+      };
+    }
+
+    const leftHand = createHand(0xebb991, 0x555555);
+    leftHand.offset.set(-0.35, -0.25, -0.75);
+
+    const rightHand = createHand(0xebb991, 0x00ff00);
+    rightHand.offset.set(0.35, -0.25, -0.75);
+
+    // Floating Target Dummy Hand to slap/test collision bending
+    const dummyHand = createHand(0xff8c00, 0x555555);
+    dummyHand.mesh.position.set(0, 1.8, -1.8);
+
+    // 4. Controls State
+    let controllingRight = true;
+    let isThrusting = false;
+    let isRightClick = false;
+    let yaw = 0, pitch = 0;
+    const keys = {};
+    let verticalVel = 0, isGrounded = true;
+
+    const switchBtn = document.getElementById('switchBtn');
+    const thrustBtn = document.getElementById('thrustBtn');
+
+    function toggleActiveHand() {
+      controllingRight = !controllingRight;
+      switchBtn.textContent = controllingRight ? "Switch Hand (Right)" : "Switch Hand (Left)";
+      rightHand.defaultHitboxColor = controllingRight ? 0x00ff00 : 0x555555;
+      leftHand.defaultHitboxColor = !controllingRight ? 0x00ff00 : 0x555555;
+    }
+
+    switchBtn.addEventListener('click', toggleActiveHand);
+    thrustBtn.addEventListener('mousedown', () => isThrusting = true);
+    thrustBtn.addEventListener('mouseup', () => isThrusting = false);
+    thrustBtn.addEventListener('touchstart', (e) => { e.preventDefault(); isThrusting = true; });
+    thrustBtn.addEventListener('touchend', () => isThrusting = false);
+
+    window.addEventListener('keydown', e => {
+      keys[e.code] = true;
+      if (e.code === 'KeyE') toggleActiveHand();
+    });
+    window.addEventListener('keyup', e => keys[e.code] = false);
+    window.addEventListener('contextmenu', e => e.preventDefault());
+
+    window.addEventListener('mousedown', e => {
+      if (e.button === 0 && e.target.tagName !== 'BUTTON') isThrusting = true;
+      if (e.button === 2) isRightClick = true;
+    });
+    window.addEventListener('mouseup', e => {
+      if (e.button === 0) isThrusting = false;
+      if (e.button === 2) isRightClick = false;
+    });
+
+    // Mouse Move (Desktop)
+    window.addEventListener('mousemove', e => {
+      if (isRightClick) {
+        yaw -= e.movementX * 0.003;
+        pitch = Math.max(-1.4, Math.min(1.4, pitch - e.movementY * 0.003));
+      } else {
+        const active = controllingRight ? rightHand : leftHand;
+        active.offset.x = Math.max(-0.8, Math.min(0.8, active.offset.x + e.movementX * 0.0025));
+        active.offset.y = Math.max(-0.6, Math.min(0.5, active.offset.y - e.movementY * 0.0025));
+      }
+    });
+
+    // Touch Move (Mobile / Tablet)
+    let lastTouch = null;
+    window.addEventListener('touchmove', e => {
+      if (e.target.tagName === 'BUTTON') return;
+      const touch = e.touches[0];
+      if (lastTouch) {
+        const dx = touch.clientX - lastTouch.clientX;
+        const dy = touch.clientY - lastTouch.clientY;
+        const active = controllingRight ? rightHand : leftHand;
+        active.offset.x = Math.max(-0.8, Math.min(0.8, active.offset.x + dx * 0.004));
+        active.offset.y = Math.max(-0.6, Math.min(0.5, active.offset.y - dy * 0.004));
+      }
+      lastTouch = { clientX: touch.clientX, clientY: touch.clientY };
+    });
+    window.addEventListener('touchend', () => lastTouch = null);
+
+    // 5. Game Loop
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      // Update Camera Orientation
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = yaw;
+      camera.rotation.x = pitch;
+
+      // Player Movement (WASD)
+      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const rightVec = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      const speed = keys['ShiftLeft'] ? 10 : 6;
+
+      if (keys['KeyW']) camera.position.addScaledVector(forward, speed * dt);
+      if (keys['KeyS']) camera.position.addScaledVector(forward, -speed * dt);
+      if (keys['KeyD']) camera.position.addScaledVector(rightVec, speed * dt);
+      if (keys['KeyA']) camera.position.addScaledVector(rightVec, -speed * dt);
+
+      // Jump & Gravity
+      if (keys['Space'] && isGrounded) {
+        verticalVel = 7.5;
+        isGrounded = false;
+      }
+      verticalVel -= 18 * dt;
+      camera.position.y += verticalVel * dt;
+      if (camera.position.y <= 2.0) {
+        camera.position.y = 2.0;
+        verticalVel = 0;
+        isGrounded = true;
+      }
+
+      // Map Boundaries
+      camera.position.x = Math.max(-24, Math.min(24, camera.position.x));
+      camera.position.z = Math.max(-24, Math.min(24, camera.position.z));
+
+      // Thrust Active Hand Forward
+      const activeHand = controllingRight ? rightHand : leftHand;
+      const targetZ = isThrusting ? -1.15 : -0.75;
+      activeHand.offset.z += (targetZ - activeHand.offset.z) * 15 * dt;
+
+      // Sync Hands to Camera Position & Rotation
+      [leftHand, rightHand].forEach(h => {
+        const worldOffset = h.offset.clone().applyEuler(camera.rotation);
+        h.mesh.position.copy(camera.position).add(worldOffset);
+        h.mesh.rotation.copy(camera.rotation);
+        h.mesh.rotateX(-h.bendAngle); // Bend wrist downward!
+      });
+      dummyHand.mesh.rotation.x = -dummyHand.bendAngle;
+
+      // 6. Instant Hitbox Contact & Downward Wrist Bend
+      const leftCenter = leftHand.mesh.position;
+      const rightCenter = rightHand.mesh.position;
+      const dummyCenter = dummyHand.mesh.position;
+
+      // Hand-on-Hand Collision
+      if (leftCenter.distanceTo(rightCenter) < leftHand.radius + rightHand.radius) {
+        leftHand.bendAngle = 0.85;
+        rightHand.bendAngle = 0.85;
+        const push = rightHand.offset.x > leftHand.offset.x ? 0.03 : -0.03;
+        rightHand.offset.x += push;
+        leftHand.offset.x -= push;
+      }
+
+      // Player Hand hitting Target Dummy Hand
+Use code with caution.
+if (rightCenter.distanceTo(dummyCenter) < rightHand.radius + dummyHand.radius) {
+rightHand.bendAngle = 0.85;
+dummyHand.bendAngle = 1.0;
+}
+if (leftCenter.distanceTo(dummyCenter) < leftHand.radius + dummyHand.radius) {
+leftHand.bendAngle = 0.85;
+dummyHand.bendAngle = 1.0;
+}
+// Recover Wrist Bend & Update Hitbox Colors
+[leftHand, rightHand, dummyHand].forEach(h => {
+h.bendAngle += (0 - h.bendAngle) * 10 * dt;
+h.hitboxMat.color.setHex(h.bendAngle > 0.15 ? 0xff0000 : h.defaultHitboxColor);
+});
+renderer.render(scene, camera);
+}
+window.addEventListener('resize', () => {
+camera.aspect = window.innerWidth / window.innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(window.innerWidth, window.innerHeight);
+});
+animate();
