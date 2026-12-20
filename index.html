@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D Hand Sandbox - glTF Hands</title>
+  <title>3D Hand Sandbox - Reactive NPC</title>
   <style>
     body {
       margin: 0;
@@ -59,7 +59,7 @@
       top: 14px;
       left: 14px;
       color: #f3f5f8;
-      background: rgba(10, 14, 20, 0.55);
+      background: rgba(10, 14, 20, 0.58);
       border: 1px solid rgba(255, 255, 255, 0.14);
       padding: 8px 12px;
       border-radius: 6px;
@@ -88,7 +88,9 @@
     <div id="status-note">Loading male_hand_gltf/scene.gltf...</div>
   </div>
   <div id="crosshair"></div>
-  <div id="hud">Hits: <span id="hits-count">0</span> &bull; Hit Taken: <span id="got-hit-count">0</span></div>
+  <div id="hud">
+    Hits: <span id="hits-count">0</span> &bull; Hit Taken: <span id="got-hit-count">0</span> &bull; NPC Mood: <span id="npc-state">Idle</span>
+  </div>
   <div id="hit-flash"></div>
 
   <script type="importmap">
@@ -178,9 +180,9 @@
     document.body.appendChild(renderer.domElement);
 
     // --- Lighting ---
-    scene.add(new THREE.HemisphereLight(0xdbe9f6, 0x384430, 0.8));
+    scene.add(new THREE.HemisphereLight(0xdbe9f6, 0x384430, 0.85));
 
-    const sunLight = new THREE.DirectionalLight(0xfff1dc, 1.6);
+    const sunLight = new THREE.DirectionalLight(0xfff1dc, 1.7);
     sunLight.position.set(16, 26, 14);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
@@ -209,44 +211,149 @@
     ground.receiveShadow = true;
     scene.add(ground);
 
-    // --- Interactive Map Targets ---
-    const targets = [];
-    const targetConfigs = [
-      { pos: [0, 1.0, -4], color: 0xc97b63 },
-      { pos: [4.2, 1.0, -5.5], color: 0x6f8fa8 },
-      { pos: [-4.2, 1.0, -5.5], color: 0xb88e56 },
-      { pos: [0, 1.0, -10.5], color: 0x82759c }
-    ];
+    // --- Reactive NPC Model (Smooth Sculpted Body + Expressive Face + Limbs) ---
+    function createReactiveNPC(spawnPos) {
+      const root = new THREE.Group();
+      root.position.set(spawnPos[0], 0, spawnPos[2]);
 
-    targetConfigs.forEach(({ pos, color }) => {
-      const mat = new THREE.MeshStandardMaterial({
-        map: groundColorTex,
-        bumpMap: groundBumpTex,
-        bumpScale: 0.05,
-        color,
-        roughness: 0.74,
-        metalness: 0.06
+      const bodyPivot = new THREE.Group();
+      root.add(bodyPivot);
+
+      const skinMat = new THREE.MeshStandardMaterial({
+        color: 0xd89f7c,
+        roughness: 0.62,
+        metalness: 0.0
       });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.0, 1.3), mat);
-      mesh.position.set(pos[0], pos[1], pos[2]);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      scene.add(mesh);
+      const jacketMat = new THREE.MeshStandardMaterial({
+        color: 0x364559,
+        roughness: 0.78,
+        metalness: 0.05
+      });
+      const pantsMat = new THREE.MeshStandardMaterial({
+        color: 0x262b33,
+        roughness: 0.85,
+        metalness: 0.04
+      });
+      const eyeMat = new THREE.MeshStandardMaterial({
+        color: 0x16191e,
+        roughness: 0.25
+      });
+      const browMat = new THREE.MeshStandardMaterial({
+        color: 0x2b1d16,
+        roughness: 0.8
+      });
 
-      targets.push({
-        mesh,
-        baseColor: color,
+      // Pelvis / Hips
+      const hips = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.12, 10, 16), pantsMat);
+      hips.rotation.z = Math.PI / 2;
+      hips.position.set(0, 0.92, 0);
+      hips.castShadow = true;
+      hips.receiveShadow = true;
+      bodyPivot.add(hips);
+
+      // Torso (Chest)
+      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.36, 12, 18), jacketMat);
+      torso.position.set(0, 1.24, 0);
+      torso.castShadow = true;
+      torso.receiveShadow = true;
+      bodyPivot.add(torso);
+
+      // Head Group (turns & tilts with awareness and flinch)
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.66, 0.02);
+      bodyPivot.add(headGroup);
+
+      const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.155, 22, 18), skinMat);
+      headMesh.scale.set(0.92, 1.08, 0.98);
+      headMesh.castShadow = true;
+      headMesh.receiveShadow = true;
+      headGroup.add(headMesh);
+
+      // Eyes & Brows on front (+Z) of head
+      const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 10), eyeMat);
+      leftEye.position.set(-0.052, 0.02, 0.142);
+      const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 10), eyeMat);
+      rightEye.position.set(0.052, 0.02, 0.142);
+      headGroup.add(leftEye, rightEye);
+
+      const leftBrow = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.014, 0.018), browMat);
+      leftBrow.position.set(-0.052, 0.052, 0.144);
+      const rightBrow = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.014, 0.018), browMat);
+      rightBrow.position.set(0.052, 0.052, 0.144);
+      headGroup.add(leftBrow, rightBrow);
+
+      // Left & Right Arms (pivoting at shoulder)
+      function makeArm(side) {
+        const shoulder = new THREE.Group();
+        shoulder.position.set(side * 0.27, 1.4, 0);
+        const armMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.36, 10, 14), skinMat);
+        armMesh.position.set(0, -0.22, 0);
+        armMesh.castShadow = true;
+        armMesh.receiveShadow = true;
+        shoulder.add(armMesh);
+        bodyPivot.add(shoulder);
+        return shoulder;
+      }
+
+      const leftArm = makeArm(-1);
+      const rightArm = makeArm(1);
+
+      // Left & Right Legs (pivoting at hip)
+      function makeLeg(side) {
+        const hipJoint = new THREE.Group();
+        hipJoint.position.set(side * 0.11, 0.88, 0);
+        const legMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.56, 10, 14), pantsMat);
+        legMesh.position.set(0, -0.36, 0);
+        legMesh.castShadow = true;
+        legMesh.receiveShadow = true;
+        hipJoint.add(legMesh);
+        bodyPivot.add(hipJoint);
+        return hipJoint;
+      }
+
+      const leftLeg = makeLeg(-1);
+      const rightLeg = makeLeg(1);
+
+      // Hit volume mesh for clean collision detection with player's swinging hands
+      const hitVolume = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.32, 1.25, 8, 12),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hitVolume.position.set(0, 1.0, 0);
+      root.add(hitVolume);
+
+      scene.add(root);
+
+      return {
+        root,
+        bodyPivot,
+        headGroup,
+        leftArm,
+        rightArm,
+        leftLeg,
+        rightLeg,
+        leftBrow,
+        rightBrow,
+        leftEye,
+        rightEye,
+        hitVolume,
+        skinMat,
         velocity: new THREE.Vector3(),
-        flashTimer: 0,
-        attackCooldown: 1.6
-      });
-    });
+        flinchTimer: 0,
+        flinchDir: new THREE.Vector3(),
+        punchTimer: 0,
+        punchCooldown: 1.4,
+        walkPhase: 0,
+        mood: 'Idle'
+      };
+    }
+
+    const npc = createReactiveNPC([0, 0, -4]);
 
     // --- Hand Setup from male_hand_gltf ---
     const handsGroup = new THREE.Group();
     camera.add(handsGroup);
 
-    // Flipped right-side up so the hand isn't inverted
     const MODEL_ROT_X = Math.PI / 2;
     const MODEL_ROT_Y = 0;
     const MODEL_ROT_Z = Math.PI;
@@ -266,7 +373,7 @@
             chosenMap.needsUpdate = true;
           }
 
-          const skinMat = new THREE.MeshStandardMaterial({
+          child.material = new THREE.MeshStandardMaterial({
             map: chosenMap,
             color: chosenMap ? 0xffffff : 0xd99b76,
             roughness: 0.58,
@@ -274,8 +381,6 @@
             vertexColors: false,
             side: THREE.DoubleSide
           });
-
-          child.material = skinMat;
         }
       });
     }
@@ -404,6 +509,7 @@
     const hitFlash = document.getElementById('hit-flash');
     const hitsCountEl = document.getElementById('hits-count');
     const gotHitCountEl = document.getElementById('got-hit-count');
+    const npcStateEl = document.getElementById('npc-state');
 
     let hitsLanded = 0;
     let timesGotHit = 0;
@@ -458,7 +564,7 @@
       if (leftHand) leftHand.bendDownAmount = Math.max(leftHand.bendDownAmount, 0.56);
       if (rightHand) rightHand.bendDownAmount = Math.max(rightHand.bendDownAmount, 0.56);
 
-      camera.position.addScaledVector(knockbackDir, 0.5);
+      camera.position.addScaledVector(knockbackDir, 0.55);
       camera.position.x = THREE.MathUtils.clamp(camera.position.x, -76, 76);
       camera.position.z = THREE.MathUtils.clamp(camera.position.z, -76, 76);
 
@@ -482,7 +588,7 @@
     let bobTime = 0;
 
     const handBox = new THREE.Box3();
-    const targetBox = new THREE.Box3();
+    const npcBox = new THREE.Box3();
     const clock = new THREE.Clock();
 
     function updateHand(hand, dt) {
@@ -503,24 +609,26 @@
 
         camera.updateMatrixWorld();
         handBox.setFromObject(hand.hitboxMesh);
+        npcBox.setFromObject(npc.hitVolume);
 
-        for (const target of targets) {
-          targetBox.setFromObject(target.mesh);
-          if (handBox.intersectsBox(targetBox) && !hand.hitConnectedThisSwing) {
-            hand.hitConnectedThisSwing = true;
-            hitsLanded++;
-            hitsCountEl.textContent = hitsLanded;
+        if (handBox.intersectsBox(npcBox) && !hand.hitConnectedThisSwing) {
+          hand.hitConnectedThisSwing = true;
+          hitsLanded++;
+          hitsCountEl.textContent = hitsLanded;
 
-            hand.bendDownAmount = 0.72;
+          // Hitting hand bends downward on contact
+          hand.bendDownAmount = 0.72;
 
-            const pushDir = new THREE.Vector3()
-              .subVectors(target.mesh.position, camera.position)
-              .setY(0)
-              .normalize();
-            target.velocity.addScaledVector(pushDir, 7.5);
-            target.flashTimer = 0.15;
-            target.mesh.material.color.setHex(0xffffff);
-          }
+          // Reactive NPC flinch, knockback & face reaction
+          const pushDir = new THREE.Vector3()
+            .subVectors(npc.root.position, camera.position)
+            .setY(0)
+            .normalize();
+          npc.velocity.addScaledVector(pushDir, 8.5);
+          npc.flinchDir.copy(pushDir);
+          npc.flinchTimer = 0.45;
+          npc.punchCooldown = Math.max(npc.punchCooldown, 0.55);
+          npc.skinMat.color.setHex(0xffb4a2);
         }
 
         if (t >= 1) {
@@ -539,6 +647,110 @@
 
       hand.pivot.rotation.x = swingPitch + hand.bendDownAmount * 0.65;
       hand.pivot.rotation.y = -handAimX * 0.65;
+    }
+
+    function updateReactiveNPC(dt) {
+      const dx = camera.position.x - npc.root.position.x;
+      const dz = camera.position.z - npc.root.position.z;
+      const dist = Math.hypot(dx, dz);
+      const dirToPlayer = dist > 0.001 ? new THREE.Vector3(dx / dist, 0, dz / dist) : new THREE.Vector3(0, 0, 1);
+
+      // Smoothly face toward the player when within awareness range
+      const desiredYaw = Math.atan2(dx, dz);
+      const angleDiff = Math.atan2(
+        Math.sin(desiredYaw - npc.root.rotation.y),
+        Math.cos(desiredYaw - npc.root.rotation.y)
+      );
+      if (dist < 18) {
+        npc.root.rotation.y += angleDiff * Math.min(1, dt * 6.5);
+      }
+
+      // Timers
+      if (npc.flinchTimer > 0) {
+        npc.flinchTimer -= dt;
+        if (npc.flinchTimer <= 0) {
+          npc.skinMat.color.setHex(0xd89f7c);
+        }
+      }
+
+      if (npc.punchTimer > 0) {
+        npc.punchTimer -= dt;
+      }
+
+      npc.punchCooldown -= dt;
+
+      // Reactive AI behavior: Flinch > Counter-Swing > Approach/Watch > Idle
+      let desiredMoveSpeed = 0;
+      let moveSign = 1;
+
+      if (npc.flinchTimer > 0) {
+        npc.mood = 'Hit / Staggered';
+      } else if (dist < 1.85 && npc.punchCooldown <= 0) {
+        npc.mood = 'Counter-Swinging';
+        npc.punchTimer = 0.36;
+        npc.punchCooldown = 1.75;
+        const knockDir = new THREE.Vector3()
+          .subVectors(camera.position, npc.root.position)
+          .setY(0)
+          .normalize();
+        triggerPlayerGotHit(knockDir);
+      } else if (dist < 11 && dist > 1.75) {
+        npc.mood = 'Alert / Approaching';
+        desiredMoveSpeed = 2.6;
+        moveSign = 1;
+      } else if (dist <= 1.75) {
+        npc.mood = 'Guarding';
+      } else {
+        npc.mood = 'Idle';
+      }
+
+      npcStateEl.textContent = npc.mood;
+
+      // Apply desired walk velocity + physics knockback velocity
+      const targetVx = dirToPlayer.x * desiredMoveSpeed * moveSign;
+      const targetVz = dirToPlayer.z * desiredMoveSpeed * moveSign;
+
+      npc.root.position.x += (targetVx + npc.velocity.x) * dt;
+      npc.root.position.z += (targetVz + npc.velocity.z) * dt;
+      npc.velocity.multiplyScalar(Math.pow(0.03, dt));
+
+      npc.root.position.x = THREE.MathUtils.clamp(npc.root.position.x, -74, 74);
+      npc.root.position.z = THREE.MathUtils.clamp(npc.root.position.z, -74, 74);
+
+      // Limb & body animation
+      const speedMag = Math.hypot(targetVx + npc.velocity.x, targetVz + npc.velocity.z);
+      if (speedMag > 0.25) {
+        npc.walkPhase += dt * (4 + speedMag * 1.6);
+      } else {
+        npc.walkPhase += dt * 1.5;
+      }
+
+      const walkSwing = speedMag > 0.25 ? Math.sin(npc.walkPhase) * 0.55 : 0;
+      npc.leftLeg.rotation.x = walkSwing;
+      npc.rightLeg.rotation.x = -walkSwing;
+
+      // Flinch recoil & facial reaction
+      const flinchFactor = npc.flinchTimer > 0 ? Math.sin((npc.flinchTimer / 0.45) * Math.PI) : 0;
+      const punchFactor = npc.punchTimer > 0 ? Math.sin((npc.punchTimer / 0.36) * Math.PI) : 0;
+
+      npc.bodyPivot.rotation.x = -flinchFactor * 0.36 + punchFactor * 0.18;
+      npc.bodyPivot.rotation.z = -flinchFactor * 0.14;
+      npc.headGroup.rotation.x = -flinchFactor * 0.32 + (dist < 11 ? -0.06 : 0.04);
+
+      // Brow & eye reactivity
+      npc.leftBrow.rotation.z = flinchFactor * -0.35 + (dist < 9 ? 0.18 : 0);
+      npc.rightBrow.rotation.z = flinchFactor * 0.35 + (dist < 9 ? -0.18 : 0);
+      npc.leftBrow.position.y = 0.052 + flinchFactor * 0.012;
+      npc.rightBrow.position.y = 0.052 + flinchFactor * 0.012;
+
+      const eyeScale = 1 + flinchFactor * 0.35;
+      npc.leftEye.scale.set(eyeScale, eyeScale, eyeScale);
+      npc.rightEye.scale.set(eyeScale, eyeScale, eyeScale);
+
+      // Arm motion (guarding vs punching vs flinching)
+      const guardPitch = dist < 6 ? -0.55 : -walkSwing * 0.6;
+      npc.rightArm.rotation.x = guardPitch - punchFactor * 1.15 - flinchFactor * 0.4;
+      npc.leftArm.rotation.x = guardPitch + walkSwing * 0.5 - flinchFactor * 0.4;
     }
 
     function animate() {
@@ -589,36 +801,7 @@
 
       updateHand(leftHand, dt);
       updateHand(rightHand, dt);
-
-      for (const target of targets) {
-        if (target.flashTimer > 0) {
-          target.flashTimer -= dt;
-          if (target.flashTimer <= 0) {
-            target.mesh.material.color.setHex(target.baseColor);
-          }
-        }
-
-        target.mesh.position.addScaledVector(target.velocity, dt);
-        target.velocity.multiplyScalar(Math.pow(0.04, dt));
-        target.mesh.position.x = THREE.MathUtils.clamp(target.mesh.position.x, -75, 75);
-        target.mesh.position.z = THREE.MathUtils.clamp(target.mesh.position.z, -75, 75);
-
-        if (isLocked) {
-          target.attackCooldown -= dt;
-          const horizDist = Math.hypot(
-            target.mesh.position.x - camera.position.x,
-            target.mesh.position.z - camera.position.z
-          );
-          if (horizDist < 2.2 && target.attackCooldown <= 0) {
-            target.attackCooldown = 2.0;
-            const knockDir = new THREE.Vector3()
-              .subVectors(camera.position, target.mesh.position)
-              .setY(0)
-              .normalize();
-            triggerPlayerGotHit(knockDir);
-          }
-        }
-      }
+      updateReactiveNPC(dt);
 
       renderer.render(scene, camera);
     }
