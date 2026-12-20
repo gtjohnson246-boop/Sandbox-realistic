@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D Hand Sandbox</title>
+  <title>Realistic Hand Sandbox</title>
   <style>
     body {
       margin: 0;
       overflow: hidden;
-      font-family: Arial, sans-serif;
-      background: #000;
+      font-family: system-ui, -apple-system, Arial, sans-serif;
+      background: #090c10;
       user-select: none;
     }
     #overlay {
@@ -19,30 +19,32 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: rgba(0, 0, 0, 0.6);
-      color: #fff;
+      background: rgba(8, 11, 16, 0.72);
+      color: #f3f5f8;
       text-align: center;
       cursor: pointer;
       z-index: 10;
     }
     #overlay h1 {
       margin: 0 0 10px;
-      font-size: 2rem;
+      font-size: 1.9rem;
+      font-weight: 600;
     }
     #overlay p {
       margin: 4px 0;
-      font-size: 1rem;
-      opacity: 0.92;
+      font-size: 0.96rem;
+      opacity: 0.9;
     }
     #crosshair {
       position: absolute;
       top: 50%;
       left: 50%;
-      width: 8px;
-      height: 8px;
-      margin: -4px 0 0 -4px;
+      width: 6px;
+      height: 6px;
+      margin: -3px 0 0 -3px;
       border-radius: 50%;
       background: rgba(255, 255, 255, 0.85);
+      box-shadow: 0 0 4px rgba(0, 0, 0, 0.85);
       pointer-events: none;
       z-index: 5;
       display: none;
@@ -51,11 +53,12 @@
       position: absolute;
       top: 14px;
       left: 14px;
-      color: #fff;
-      background: rgba(0, 0, 0, 0.45);
+      color: #f3f5f8;
+      background: rgba(10, 14, 20, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       padding: 8px 12px;
       border-radius: 6px;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       pointer-events: none;
       z-index: 5;
       display: none;
@@ -63,7 +66,7 @@
     #hit-flash {
       position: absolute;
       inset: 0;
-      background: rgba(255, 40, 40, 0.28);
+      background: radial-gradient(circle, rgba(255, 80, 60, 0.04) 40%, rgba(215, 40, 30, 0.34) 100%);
       pointer-events: none;
       opacity: 0;
       transition: opacity 0.12s ease-out;
@@ -73,13 +76,13 @@
 </head>
 <body oncontextmenu="return false;">
   <div id="overlay">
-    <h1>3D Hand Sandbox</h1>
+    <h1>Realistic Hand Sandbox</h1>
     <p>Click to play</p>
-    <p><b>WASD</b> Move &bull; <b>Mouse/Mousepad</b> Look &amp; Aim Hands &bull; <b>Left/Right Click</b> Hit</p>
+    <p><b>WASD</b> Move &bull; <b>Mouse / Mousepad</b> Look &amp; Aim Hand &bull; <b>Left Click</b> Swing</p>
     <p><b>Space</b> Jump &bull; <b>Esc</b> Unlock Mouse</p>
   </div>
   <div id="crosshair"></div>
-  <div id="hud">Hits Landed: <span id="hits-count">0</span> | Times Hit: <span id="got-hit-count">0</span></div>
+  <div id="hud">Hits: <span id="hits-count">0</span> &bull; Hit Taken: <span id="got-hit-count">0</span></div>
   <div id="hit-flash"></div>
 
   <script type="importmap">
@@ -93,63 +96,189 @@
   <script type="module">
     import * as THREE from 'three';
 
+    // --- Procedural Skin & Surface Maps ---
+    function createSkinMaps() {
+      const size = 512;
+      const colorCanvas = document.createElement('canvas');
+      colorCanvas.width = size;
+      colorCanvas.height = size;
+      const cCtx = colorCanvas.getContext('2d');
+
+      const grad = cCtx.createLinearGradient(0, 0, size, size);
+      grad.addColorStop(0, '#dfa986');
+      grad.addColorStop(0.5, '#cf936e');
+      grad.addColorStop(1, '#b87a58');
+      cCtx.fillStyle = grad;
+      cCtx.fillRect(0, 0, size, size);
+
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = size;
+      bumpCanvas.height = size;
+      const bCtx = bumpCanvas.getContext('2d');
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, size, size);
+
+      // Fine skin pores & creases
+      for (let i = 0; i < 9000; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = 0.4 + Math.random() * 1.4;
+        cCtx.fillStyle = i % 2 === 0 ? 'rgba(120, 68, 45, 0.08)' : 'rgba(255, 224, 198, 0.07)';
+        cCtx.beginPath();
+        cCtx.arc(x, y, r, 0, Math.PI * 2);
+        cCtx.fill();
+
+        bCtx.fillStyle = i % 2 === 0 ? 'rgba(95, 95, 95, 0.22)' : 'rgba(155, 155, 155, 0.14)';
+        bCtx.beginPath();
+        bCtx.arc(x, y, r, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+
+      // Subtle dorsal veins
+      cCtx.strokeStyle = 'rgba(92, 118, 148, 0.14)';
+      cCtx.lineWidth = 2.2;
+      for (let v = 0; v < 3; v++) {
+        cCtx.beginPath();
+        const startX = 140 + v * 75;
+        cCtx.moveTo(startX, size);
+        cCtx.bezierCurveTo(startX - 18, size * 0.65, startX + 20, size * 0.4, startX - 6, size * 0.15);
+        cCtx.stroke();
+      }
+
+      const colorTex = new THREE.CanvasTexture(colorCanvas);
+      colorTex.colorSpace = THREE.SRGBColorSpace;
+      colorTex.wrapS = colorTex.wrapT = THREE.RepeatWrapping;
+
+      const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+      bumpTex.colorSpace = THREE.NoColorSpace;
+      bumpTex.wrapS = bumpTex.wrapT = THREE.RepeatWrapping;
+
+      return { colorTex, bumpTex };
+    }
+
+    function createTerrainMaps() {
+      const size = 512;
+      const cCanvas = document.createElement('canvas');
+      cCanvas.width = size;
+      cCanvas.height = size;
+      const cCtx = cCanvas.getContext('2d');
+      cCtx.fillStyle = '#48593d';
+      cCtx.fillRect(0, 0, size, size);
+
+      const bCanvas = document.createElement('canvas');
+      bCanvas.width = size;
+      bCanvas.height = size;
+      const bCtx = bCanvas.getContext('2d');
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, size, size);
+
+      for (let i = 0; i < 12000; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = 0.8 + Math.random() * 3.5;
+        cCtx.fillStyle = i % 3 === 0 ? 'rgba(32, 42, 26, 0.22)' : 'rgba(112, 128, 92, 0.15)';
+        cCtx.beginPath();
+        cCtx.arc(x, y, r, 0, Math.PI * 2);
+        cCtx.fill();
+
+        bCtx.fillStyle = i % 2 === 0 ? 'rgba(50, 50, 50, 0.25)' : 'rgba(200, 200, 200, 0.2)';
+        bCtx.beginPath();
+        bCtx.arc(x, y, r, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+
+      const colorTex = new THREE.CanvasTexture(cCanvas);
+      colorTex.colorSpace = THREE.SRGBColorSpace;
+      colorTex.wrapS = colorTex.wrapT = THREE.RepeatWrapping;
+      colorTex.repeat.set(36, 36);
+
+      const bumpTex = new THREE.CanvasTexture(bCanvas);
+      bumpTex.colorSpace = THREE.NoColorSpace;
+      bumpTex.wrapS = bumpTex.wrapT = THREE.RepeatWrapping;
+      bumpTex.repeat.set(36, 36);
+
+      return { colorTex, bumpTex };
+    }
+
+    const { colorTex: skinColorTex, bumpTex: skinBumpTex } = createSkinMaps();
+    const { colorTex: groundColorTex, bumpTex: groundBumpTex } = createTerrainMaps();
+
     // --- Scene, Camera, Renderer ---
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x87ceeb);
-    scene.fog = new THREE.Fog(0x87ceeb, 25, 90);
+    scene.background = new THREE.Color(0x9cb2c4);
+    scene.fog = new THREE.FogExp2(0x9cb2c4, 0.016);
 
     const camera = new THREE.PerspectiveCamera(
-      75,
+      70,
       window.innerWidth / window.innerHeight,
-      0.1,
-      1000
+      0.06,
+      260
     );
     camera.rotation.order = 'YXZ';
     camera.position.set(0, 1.7, 7);
     scene.add(camera);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
     document.body.appendChild(renderer.domElement);
 
     // --- Lighting ---
-    scene.add(new THREE.AmbientLight(0xffffff, 0.65));
-    const sunLight = new THREE.DirectionalLight(0xffffff, 0.95);
-    sunLight.position.set(15, 25, 12);
+    scene.add(new THREE.HemisphereLight(0xd6e6f5, 0x384430, 0.9));
+
+    const sunLight = new THREE.DirectionalLight(0xfff0d8, 2.3);
+    sunLight.position.set(16, 26, 14);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 2;
+    sunLight.shadow.camera.far = 85;
+    const shadowExtent = 28;
+    sunLight.shadow.camera.left = -shadowExtent;
+    sunLight.shadow.camera.right = shadowExtent;
+    sunLight.shadow.camera.top = shadowExtent;
+    sunLight.shadow.camera.bottom = -shadowExtent;
+    sunLight.shadow.bias = -0.0004;
     scene.add(sunLight);
 
-    // --- Map Ground & Grid ---
+    // --- Ground ---
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(100, 100),
-      new THREE.MeshStandardMaterial({ color: 0x5c9e4f })
+      new THREE.PlaneGeometry(160, 160),
+      new THREE.MeshStandardMaterial({
+        map: groundColorTex,
+        bumpMap: groundBumpTex,
+        bumpScale: 0.12,
+        roughness: 0.92,
+        metalness: 0.02
+      })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);
 
-    const grid = new THREE.GridHelper(100, 50, 0x3b6e32, 0x4b823f);
-    grid.position.y = 0.01;
-    scene.add(grid);
-
-    // --- Hittable Targets / Dummies on Map ---
+    // --- Targets on Map ---
     const targets = [];
-    const targetColors = [0xe74c3c, 0x3498db, 0xf39c12, 0x9b59b6];
-    const targetSpawns = [
-      [0, 1, -4],
-      [5, 1, -5],
-      [-5, 1, -5],
-      [0, 1, -11]
+    const targetConfigs = [
+      { pos: [0, 1.0, -4], color: 0xc97b63 },
+      { pos: [4.2, 1.0, -5.5], color: 0x6f8fa8 },
+      { pos: [-4.2, 1.0, -5.5], color: 0xb88e56 },
+      { pos: [0, 1.0, -10.5], color: 0x82759c }
     ];
 
-    targetSpawns.forEach(([x, y, z], idx) => {
-      const color = targetColors[idx % targetColors.length];
-      const mat = new THREE.MeshStandardMaterial({ color });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.0, 1.4), mat);
-      mesh.position.set(x, y, z);
+    targetConfigs.forEach(({ pos, color }) => {
+      const mat = new THREE.MeshStandardMaterial({
+        map: groundColorTex,
+        bumpMap: groundBumpTex,
+        bumpScale: 0.05,
+        color,
+        roughness: 0.74,
+        metalness: 0.06
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.0, 1.3), mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       scene.add(mesh);
@@ -159,59 +288,138 @@
         baseColor: color,
         velocity: new THREE.Vector3(),
         flashTimer: 0,
-        attackCooldown: 1.5 + idx * 0.7
+        attackCooldown: 1.6
       });
     });
 
-    // --- Player Hands with Hitboxes ---
-    const handsGroup = new THREE.Group();
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d });
-    const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x2c3e50 });
+    // --- Single Organically Sculpted Right Hand ---
+    const skinMat = new THREE.MeshPhysicalMaterial({
+      map: skinColorTex,
+      bumpMap: skinBumpTex,
+      bumpScale: 0.018,
+      roughness: 0.54,
+      metalness: 0.0,
+      clearcoat: 0.12,
+      clearcoatRoughness: 0.65
+    });
 
-    function createPlayerHand(side) {
-      const root = new THREE.Group();
-      root.position.set(side * 0.42, -0.34, -0.52);
+    const handRoot = new THREE.Group();
+    handRoot.position.set(0.24, -0.28, -0.44);
 
-      // Pivot at wrist so bending looks natural
-      const pivot = new THREE.Group();
-      root.add(pivot);
+    const handPivot = new THREE.Group();
+    handRoot.add(handPivot);
 
-      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.28), skinMat);
-      palm.position.set(0, 0, -0.22);
-      palm.castShadow = true;
-      pivot.add(palm);
+    function createOrganicTube(points, radiusStart, radiusEnd, tubularSegments = 24, radialSegments = 16) {
+      const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+      const geo = new THREE.TubeGeometry(curve, tubularSegments, 1.0, radialSegments, false);
+      const posAttr = geo.attributes.position;
+      const v = new THREE.Vector3();
+      const center = new THREE.Vector3();
 
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.45), sleeveMat);
-      arm.position.set(0, -0.02, 0.14);
-      arm.castShadow = true;
-      pivot.add(arm);
+      for (let i = 0; i < posAttr.count; i++) {
+        const ringIndex = Math.floor(i / (radialSegments + 1));
+        const t = Math.min(ringIndex / tubularSegments, 1);
+        curve.getPointAt(t, center);
+        const radius = THREE.MathUtils.lerp(radiusStart, radiusEnd, t) * (1.0 - 0.15 * Math.pow(t, 4));
+        v.fromBufferAttribute(posAttr, i).sub(center).multiplyScalar(radius).add(center);
+        posAttr.setXYZ(i, v.x, v.y, v.z);
+      }
 
-      // Hitbox object positioned right at the striking front of the hand
-      const hitboxMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.32, 0.28, 0.34),
-        new THREE.MeshBasicMaterial({ visible: false })
-      );
-      hitboxMesh.position.set(0, 0, -0.32);
-      pivot.add(hitboxMesh);
-
-      return {
-        side,
-        root,
-        pivot,
-        hitboxMesh,
-        swinging: false,
-        swingProgress: 0,
-        hitConnectedThisSwing: false,
-        bendDownAmount: 0 // Extra downward bend when hitting or getting hit
-      };
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, skinMat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      return mesh;
     }
 
-    const leftHand = createPlayerHand(-1);
-    const rightHand = createPlayerHand(1);
-    handsGroup.add(leftHand.root, rightHand.root);
-    camera.add(handsGroup);
+    // Smooth forearm flowing into wrist and palm
+    const forearmMesh = createOrganicTube(
+      [
+        [0.02, -0.04, 0.34],
+        [0.01, -0.015, 0.14],
+        [0.0, -0.005, -0.02]
+      ],
+      0.072,
+      0.056,
+      20,
+      20
+    );
+    handPivot.add(forearmMesh);
 
-    // --- HUD & Hit Feedback ---
+    // Smooth sculpted palm volume (deformed sphere for organic contours)
+    const palmGeo = new THREE.SphereGeometry(0.075, 28, 24);
+    palmGeo.scale(1.12, 0.42, 1.28);
+    palmGeo.computeVertexNormals();
+    const palmMesh = new THREE.Mesh(palmGeo, skinMat);
+    palmMesh.position.set(0, -0.004, -0.115);
+    palmMesh.castShadow = true;
+    palmMesh.receiveShadow = true;
+    handPivot.add(palmMesh);
+
+    // Four naturally curved, tapering fingers
+    const fingers = [
+      // Index
+      [
+        [-0.046, -0.004, -0.185],
+        [-0.048, -0.01, -0.225],
+        [-0.049, -0.024, -0.262],
+        [-0.049, -0.042, -0.288]
+      ],
+      // Middle
+      [
+        [-0.016, -0.003, -0.192],
+        [-0.017, -0.011, -0.236],
+        [-0.017, -0.026, -0.276],
+        [-0.017, -0.046, -0.304]
+      ],
+      // Ring
+      [
+        [0.014, -0.004, -0.188],
+        [0.015, -0.012, -0.23],
+        [0.015, -0.027, -0.268],
+        [0.015, -0.045, -0.294]
+      ],
+      // Pinky
+      [
+        [0.042, -0.006, -0.178],
+        [0.045, -0.014, -0.212],
+        [0.046, -0.028, -0.242],
+        [0.046, -0.043, -0.264]
+      ]
+    ];
+
+    fingers.forEach((pts, idx) => {
+      const baseR = idx === 3 ? 0.0125 : 0.015;
+      const tipR = idx === 3 ? 0.0085 : 0.0105;
+      handPivot.add(createOrganicTube(pts, baseR, tipR, 18, 14));
+    });
+
+    // Opposable curved thumb
+    const thumbMesh = createOrganicTube(
+      [
+        [-0.064, -0.008, -0.105],
+        [-0.086, -0.014, -0.145],
+        [-0.092, -0.026, -0.182],
+        [-0.082, -0.04, -0.208]
+      ],
+      0.018,
+      0.012,
+      18,
+      14
+    );
+    handPivot.add(thumbMesh);
+
+    // Hitbox at front of the hand for immediate contact detection
+    const hitboxMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.26, 0.22, 0.3),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitboxMesh.position.set(-0.01, -0.015, -0.22);
+    handPivot.add(hitboxMesh);
+
+    camera.add(handRoot);
+
+    // --- UI & Input ---
     const overlay = document.getElementById('overlay');
     const crosshair = document.getElementById('crosshair');
     const hud = document.getElementById('hud');
@@ -234,12 +442,11 @@
       hud.style.display = isLocked ? 'block' : 'none';
     });
 
-    // --- Mouse / Mousepad Look & Hand Aim Offset ---
     let yaw = 0;
     let pitch = 0;
     let handAimX = 0;
     let handAimY = 0;
-    const mouseSensitivity = 0.0022;
+    const mouseSensitivity = 0.0021;
 
     document.addEventListener('mousemove', (e) => {
       if (!isLocked) return;
@@ -249,36 +456,34 @@
       camera.rotation.y = yaw;
       camera.rotation.x = pitch;
 
-      // Subtle hand tracking with mouse/mousepad movement
-      handAimX = THREE.MathUtils.clamp(handAimX + e.movementX * 0.00045, -0.12, 0.12);
-      handAimY = THREE.MathUtils.clamp(handAimY - e.movementY * 0.00045, -0.09, 0.09);
+      handAimX = THREE.MathUtils.clamp(handAimX + e.movementX * 0.00045, -0.11, 0.11);
+      handAimY = THREE.MathUtils.clamp(handAimY - e.movementY * 0.00045, -0.08, 0.08);
     });
 
-    function startSwing(hand) {
-      if (!isLocked) return;
-      hand.swinging = true;
-      hand.swingProgress = 0;
-      hand.hitConnectedThisSwing = false;
-    }
+    let swinging = false;
+    let swingProgress = 0;
+    let hitConnectedThisSwing = false;
+    let bendDownAmount = 0;
 
     document.addEventListener('mousedown', (e) => {
       if (!isLocked) return;
-      if (e.button === 0) startSwing(rightHand); // Left click -> right hand
-      if (e.button === 2) startSwing(leftHand);  // Right click -> left hand
+      if (e.button === 0) {
+        swinging = true;
+        swingProgress = 0;
+        hitConnectedThisSwing = false;
+      }
     });
 
     function triggerPlayerGotHit(knockbackDir) {
       timesGotHit++;
       gotHitCountEl.textContent = timesGotHit;
 
-      // Lesson 1: If you're the one getting hit, your hands bend down a little bit
-      leftHand.bendDownAmount = Math.max(leftHand.bendDownAmount, 0.55);
-      rightHand.bendDownAmount = Math.max(rightHand.bendDownAmount, 0.55);
+      // Hand bends down a little bit when you get hit
+      bendDownAmount = Math.max(bendDownAmount, 0.58);
 
-      // Small pushback & red flash
-      camera.position.addScaledVector(knockbackDir, 0.55);
-      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -49, 49);
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -49, 49);
+      camera.position.addScaledVector(knockbackDir, 0.5);
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -76, 76);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -76, 76);
 
       hitFlash.style.opacity = '1';
       setTimeout(() => {
@@ -286,85 +491,78 @@
       }, 120);
     }
 
-    // --- Keyboard Controls ---
     const keys = {};
     document.addEventListener('keydown', (e) => (keys[e.code] = true));
     document.addEventListener('keyup', (e) => (keys[e.code] = false));
 
-    // --- Physics & Game Loop ---
+    // --- Physics & Loop ---
     let velocityY = 0;
     const gravity = -20;
-    const jumpStrength = 7.5;
-    const moveSpeed = 6;
+    const jumpStrength = 7.2;
+    const moveSpeed = 5.5;
     const eyeHeight = 1.7;
     let onGround = true;
+    let bobX = 0;
+    let bobY = 0;
     let bobTime = 0;
 
     const handBox = new THREE.Box3();
     const targetBox = new THREE.Box3();
     const clock = new THREE.Clock();
 
-    function updateHand(hand, dt) {
+    function updateHand(dt) {
       let swingPitch = 0;
       let swingForward = 0;
       let swingSide = 0;
 
-      if (hand.swinging) {
-        hand.swingProgress += dt * 5.2;
-        const t = Math.min(hand.swingProgress, 1);
+      if (swinging) {
+        swingProgress += dt * 5.4;
+        const t = Math.min(swingProgress, 1);
         const arc = Math.sin(t * Math.PI);
 
-        swingPitch = -arc * 0.65;
-        swingForward = -arc * 0.35;
-        swingSide = -hand.side * arc * 0.14;
+        swingPitch = -arc * 0.62;
+        swingForward = -arc * 0.34;
+        swingSide = -arc * 0.12;
 
-        // Immediate hitbox contact check during active swing
         camera.updateMatrixWorld();
-        handBox.setFromObject(hand.hitboxMesh);
+        handBox.setFromObject(hitboxMesh);
 
         for (const target of targets) {
           targetBox.setFromObject(target.mesh);
-          if (handBox.intersectsBox(targetBox)) {
-            if (!hand.hitConnectedThisSwing) {
-              hand.hitConnectedThisSwing = true;
-              hitsLanded++;
-              hitsCountEl.textContent = hitsLanded;
+          if (handBox.intersectsBox(targetBox) && !hitConnectedThisSwing) {
+            hitConnectedThisSwing = true;
+            hitsLanded++;
+            hitsCountEl.textContent = hitsLanded;
 
-              // Lesson 1: Hitting hand bends down a bit upon contact
-              hand.bendDownAmount = 0.72;
+            // Hitting hand bends downward upon contact
+            bendDownAmount = 0.72;
 
-              // Knockback & hit flash on the target
-              const pushDir = new THREE.Vector3()
-                .subVectors(target.mesh.position, camera.position)
-                .setY(0)
-                .normalize();
-              target.velocity.addScaledVector(pushDir, 7.5);
-              target.flashTimer = 0.16;
-              target.mesh.material.color.setHex(0xffffff);
-            }
+            const pushDir = new THREE.Vector3()
+              .subVectors(target.mesh.position, camera.position)
+              .setY(0)
+              .normalize();
+            target.velocity.addScaledVector(pushDir, 7.5);
+            target.flashTimer = 0.15;
+            target.mesh.material.color.setHex(0xffffff);
           }
         }
 
         if (t >= 1) {
-          hand.swinging = false;
-          hand.swingProgress = 0;
+          swinging = false;
+          swingProgress = 0;
         }
       }
 
-      // Smoothly relax downward bend back to 0
-      hand.bendDownAmount = THREE.MathUtils.lerp(hand.bendDownAmount, 0, dt * 9);
-
-      // Relax mouse/mousepad hand aim offset gently toward center
+      bendDownAmount = THREE.MathUtils.lerp(bendDownAmount, 0, dt * 9);
       handAimX = THREE.MathUtils.lerp(handAimX, 0, dt * 4);
       handAimY = THREE.MathUtils.lerp(handAimY, 0, dt * 4);
 
-      hand.root.position.x = hand.side * 0.42 + handAimX + swingSide;
-      hand.root.position.y = -0.34 + handAimY - hand.bendDownAmount * 0.14;
-      hand.root.position.z = -0.52 + swingForward;
+      handRoot.position.x = 0.24 + handAimX + swingSide + bobX;
+      handRoot.position.y = -0.28 + handAimY - bendDownAmount * 0.13 + bobY;
+      handRoot.position.z = -0.44 + swingForward;
 
-      // Positive X rotation bends the front of the hand downward in Three.js camera space
-      hand.pivot.rotation.x = swingPitch + hand.bendDownAmount * 0.65;
-      hand.pivot.rotation.y = -hand.side * 0.12 - handAimX * 0.8;
+      handPivot.rotation.x = swingPitch + bendDownAmount * 0.65;
+      handPivot.rotation.y = -0.14 - handAimX * 0.75;
     }
 
     function animate() {
@@ -387,8 +585,8 @@
           camera.position.add(moveDir);
         }
 
-        camera.position.x = THREE.MathUtils.clamp(camera.position.x, -49, 49);
-        camera.position.z = THREE.MathUtils.clamp(camera.position.z, -49, 49);
+        camera.position.x = THREE.MathUtils.clamp(camera.position.x, -76, 76);
+        camera.position.z = THREE.MathUtils.clamp(camera.position.z, -76, 76);
 
         if (keys['Space'] && onGround) {
           velocityY = jumpStrength;
@@ -404,19 +602,17 @@
         }
 
         if (isMoving && onGround) {
-          bobTime += dt * 10;
-          handsGroup.position.y = Math.sin(bobTime) * 0.02;
-          handsGroup.position.x = Math.cos(bobTime * 0.5) * 0.012;
+          bobTime += dt * 9.5;
+          bobY = Math.sin(bobTime) * 0.015;
+          bobX = Math.cos(bobTime * 0.5) * 0.008;
         } else {
-          handsGroup.position.y = THREE.MathUtils.lerp(handsGroup.position.y, 0, dt * 8);
-          handsGroup.position.x = THREE.MathUtils.lerp(handsGroup.position.x, 0, dt * 8);
+          bobY = THREE.MathUtils.lerp(bobY, 0, dt * 8);
+          bobX = THREE.MathUtils.lerp(bobX, 0, dt * 8);
         }
       }
 
-      updateHand(leftHand, dt);
-      updateHand(rightHand, dt);
+      updateHand(dt);
 
-      // Update targets (knockback damping, hit flash, and close-range counter-hits)
       for (const target of targets) {
         if (target.flashTimer > 0) {
           target.flashTimer -= dt;
@@ -427,8 +623,8 @@
 
         target.mesh.position.addScaledVector(target.velocity, dt);
         target.velocity.multiplyScalar(Math.pow(0.04, dt));
-        target.mesh.position.x = THREE.MathUtils.clamp(target.mesh.position.x, -48, 48);
-        target.mesh.position.z = THREE.MathUtils.clamp(target.mesh.position.z, -48, 48);
+        target.mesh.position.x = THREE.MathUtils.clamp(target.mesh.position.x, -75, 75);
+        target.mesh.position.z = THREE.MathUtils.clamp(target.mesh.position.z, -75, 75);
 
         if (isLocked) {
           target.attackCooldown -= dt;
@@ -436,7 +632,7 @@
             target.mesh.position.x - camera.position.x,
             target.mesh.position.z - camera.position.z
           );
-          if (horizDist < 2.3 && target.attackCooldown <= 0) {
+          if (horizDist < 2.2 && target.attackCooldown <= 0) {
             target.attackCooldown = 2.0;
             const knockDir = new THREE.Vector3()
               .subVectors(camera.position, target.mesh.position)
