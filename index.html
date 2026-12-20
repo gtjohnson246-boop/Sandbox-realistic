@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Outstretched Hands Sandbox - Lesson 2</title>
+  <title>3D Hand Sandbox - glTF Hands</title>
   <style>
     body {
       margin: 0;
@@ -34,6 +34,11 @@
       margin: 4px 0;
       font-size: 0.96rem;
       opacity: 0.9;
+    }
+    #status-note {
+      margin-top: 10px;
+      font-size: 0.85rem;
+      color: #ffd480;
     }
     #crosshair {
       position: absolute;
@@ -76,10 +81,11 @@
 </head>
 <body oncontextmenu="return false;">
   <div id="overlay">
-    <h1>Outstretched Hands Sandbox</h1>
+    <h1>3D Hand Sandbox</h1>
     <p>Click to play</p>
     <p><b>WASD</b> Move &bull; <b>Mouse / Mousepad</b> Look &amp; Aim Hands &bull; <b>Left / Right Click</b> Swing</p>
     <p><b>Space</b> Jump &bull; <b>Esc</b> Unlock Mouse</p>
+    <div id="status-note">Loading male_hand_gltf/scene.gltf...</div>
   </div>
   <div id="crosshair"></div>
   <div id="hud">Hits: <span id="hits-count">0</span> &bull; Hit Taken: <span id="got-hit-count">0</span></div>
@@ -88,140 +94,19 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
       }
     }
   </script>
 
   <script type="module">
     import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-    // --- Procedural Skin Maps (Veins, Wrinkles, Pores) ---
-    function createSkinMaps() {
-      const size = 512;
-      const colorCanvas = document.createElement('canvas');
-      colorCanvas.width = size;
-      colorCanvas.height = size;
-      const cCtx = colorCanvas.getContext('2d');
+    const statusNote = document.getElementById('status-note');
 
-      const grad = cCtx.createLinearGradient(0, 0, size, size);
-      grad.addColorStop(0, '#e6b291');
-      grad.addColorStop(0.55, '#d49873');
-      grad.addColorStop(1, '#ba7c59');
-      cCtx.fillStyle = grad;
-      cCtx.fillRect(0, 0, size, size);
-
-      const bumpCanvas = document.createElement('canvas');
-      bumpCanvas.width = size;
-      bumpCanvas.height = size;
-      const bCtx = bumpCanvas.getContext('2d');
-      bCtx.fillStyle = '#808080';
-      bCtx.fillRect(0, 0, size, size);
-
-      // Fine skin pores & micro-texture
-      for (let i = 0; i < 11000; i++) {
-        const x = Math.random() * size;
-        const y = Math.random() * size;
-        const r = 0.35 + Math.random() * 1.25;
-        cCtx.fillStyle = i % 2 === 0 ? 'rgba(110, 60, 38, 0.08)' : 'rgba(255, 232, 210, 0.07)';
-        cCtx.beginPath();
-        cCtx.arc(x, y, r, 0, Math.PI * 2);
-        cCtx.fill();
-
-        bCtx.fillStyle = i % 2 === 0 ? 'rgba(92, 92, 92, 0.22)' : 'rgba(158, 158, 158, 0.14)';
-        bCtx.beginPath();
-        bCtx.arc(x, y, r, 0, Math.PI * 2);
-        bCtx.fill();
-      }
-
-      // Wrinkles / knuckle & joint creases
-      const wrinkleRows = [95, 165, 240, 315, 390];
-      wrinkleRows.forEach((baseY, rowIdx) => {
-        for (let w = -2; w <= 2; w++) {
-          const y = baseY + w * 7;
-          cCtx.strokeStyle = 'rgba(115, 62, 42, 0.24)';
-          cCtx.lineWidth = rowIdx % 2 === 0 ? 1.5 : 1.1;
-          cCtx.beginPath();
-          for (let x = 20; x <= size - 20; x += 16) {
-            const wave = Math.sin(x * 0.04 + w) * 2.2;
-            if (x === 20) cCtx.moveTo(x, y + wave);
-            else cCtx.lineTo(x, y + wave);
-          }
-          cCtx.stroke();
-
-          bCtx.strokeStyle = 'rgba(55, 55, 55, 0.45)';
-          bCtx.lineWidth = 1.6;
-          bCtx.beginPath();
-          for (let x = 20; x <= size - 20; x += 16) {
-            const wave = Math.sin(x * 0.04 + w) * 2.2;
-            if (x === 20) bCtx.moveTo(x, y + wave);
-            else bCtx.lineTo(x, y + wave);
-          }
-          bCtx.stroke();
-        }
-      });
-
-      // Branching veins along hand & forearm
-      const veinPaths = [
-        [
-          [110, size],
-          [125, size * 0.72],
-          [150, size * 0.48],
-          [175, size * 0.22]
-        ],
-        [
-          [210, size],
-          [198, size * 0.68],
-          [220, size * 0.42],
-          [245, size * 0.18]
-        ],
-        [
-          [315, size],
-          [300, size * 0.74],
-          [280, size * 0.5],
-          [260, size * 0.28]
-        ],
-        [
-          [395, size],
-          [375, size * 0.66],
-          [355, size * 0.38]
-        ]
-      ];
-
-      veinPaths.forEach((pts, idx) => {
-        cCtx.strokeStyle = idx % 2 === 0 ? 'rgba(84, 112, 148, 0.26)' : 'rgba(98, 122, 152, 0.2)';
-        cCtx.lineWidth = 3.0;
-        cCtx.lineCap = 'round';
-        cCtx.beginPath();
-        cCtx.moveTo(pts[0][0], pts[0][1]);
-        for (let i = 1; i < pts.length; i++) {
-          cCtx.lineTo(pts[i][0], pts[i][1]);
-        }
-        cCtx.stroke();
-
-        // Slightly raised vein ridge in bump map
-        bCtx.strokeStyle = 'rgba(185, 185, 185, 0.35)';
-        bCtx.lineWidth = 2.6;
-        bCtx.lineCap = 'round';
-        bCtx.beginPath();
-        bCtx.moveTo(pts[0][0], pts[0][1]);
-        for (let i = 1; i < pts.length; i++) {
-          bCtx.lineTo(pts[i][0], pts[i][1]);
-        }
-        bCtx.stroke();
-      });
-
-      const colorTex = new THREE.CanvasTexture(colorCanvas);
-      colorTex.colorSpace = THREE.SRGBColorSpace;
-      colorTex.wrapS = colorTex.wrapT = THREE.RepeatWrapping;
-
-      const bumpTex = new THREE.CanvasTexture(bumpCanvas);
-      bumpTex.colorSpace = THREE.NoColorSpace;
-      bumpTex.wrapS = bumpTex.wrapT = THREE.RepeatWrapping;
-
-      return { colorTex, bumpTex };
-    }
-
+    // --- Procedural Terrain Maps ---
     function createTerrainMaps() {
       const size = 512;
       const cCanvas = document.createElement('canvas');
@@ -266,7 +151,6 @@
       return { colorTex, bumpTex };
     }
 
-    const { colorTex: skinColorTex, bumpTex: skinBumpTex } = createSkinMaps();
     const { colorTex: groundColorTex, bumpTex: groundBumpTex } = createTerrainMaps();
 
     // --- Scene, Camera, Renderer ---
@@ -290,13 +174,13 @@
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.06;
     document.body.appendChild(renderer.domElement);
 
-    // --- Lighting with Shadows & Rim/Backlight for Translucency ---
-    scene.add(new THREE.HemisphereLight(0xdbe9f6, 0x384430, 0.9));
+    // --- Lighting ---
+    scene.add(new THREE.HemisphereLight(0xdbe9f6, 0x384430, 0.92));
 
-    const sunLight = new THREE.DirectionalLight(0xfff1dc, 2.4);
+    const sunLight = new THREE.DirectionalLight(0xfff1dc, 2.3);
     sunLight.position.set(16, 26, 14);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
@@ -309,11 +193,6 @@
     sunLight.shadow.camera.bottom = -shadowExtent;
     sunLight.shadow.bias = -0.0004;
     scene.add(sunLight);
-
-    // Warm rim/backlight attached to camera so light catches edges & semi-translucent finger tips
-    const rimLight = new THREE.PointLight(0xffe4c4, 0.65, 4.5);
-    rimLight.position.set(0, 0.55, -0.95);
-    camera.add(rimLight);
 
     // --- Ground ---
     const ground = new THREE.Mesh(
@@ -363,166 +242,74 @@
       });
     });
 
-    // --- Skin & Nail Materials with Subtle Light Reflection / Translucency ---
-    const skinMat = new THREE.MeshPhysicalMaterial({
-      map: skinColorTex,
-      bumpMap: skinBumpTex,
-      bumpScale: 0.024,
-      roughness: 0.48,
-      metalness: 0.0,
-      clearcoat: 0.16,
-      clearcoatRoughness: 0.55,
-      transmission: 0.08,
-      thickness: 0.18,
-      attenuationColor: new THREE.Color(0xff6a4d),
-      attenuationDistance: 0.25
-    });
+    // --- Hand Setup from male_hand_gltf/scene.gltf ---
+    const handsGroup = new THREE.Group();
+    camera.add(handsGroup);
 
-    const nailMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf4c8b8,
-      roughness: 0.22,
-      metalness: 0.0,
-      clearcoat: 0.75,
-      clearcoatRoughness: 0.18,
-      transmission: 0.15,
-      thickness: 0.05
-    });
+    function normalizeHandScaleAndCenter(modelObject, targetSize = 0.28) {
+      const box = new THREE.Box3().setFromObject(modelObject);
+      const sizeVec = new THREE.Vector3();
+      box.getSize(sizeVec);
+      const maxDim = Math.max(sizeVec.x, sizeVec.y, sizeVec.z) || 1;
+      const scaleFactor = targetSize / maxDim;
+      modelObject.scale.multiplyScalar(scaleFactor);
 
-    function createOrganicTube(points, radiusStart, radiusEnd, tubularSegments = 24, radialSegments = 16, mat = skinMat) {
-      const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-      const geo = new THREE.TubeGeometry(curve, tubularSegments, 1.0, radialSegments, false);
-      const posAttr = geo.attributes.position;
-      const v = new THREE.Vector3();
+      // Re-center around local origin
+      modelObject.updateMatrixWorld(true);
+      const scaledBox = new THREE.Box3().setFromObject(modelObject);
       const center = new THREE.Vector3();
+      scaledBox.getCenter(center);
+      modelObject.position.sub(center);
 
-      for (let i = 0; i < posAttr.count; i++) {
-        const ringIndex = Math.floor(i / (radialSegments + 1));
-        const t = Math.min(ringIndex / tubularSegments, 1);
-        curve.getPointAt(t, center);
-        const radius = THREE.MathUtils.lerp(radiusStart, radiusEnd, t) * (1.0 - 0.14 * Math.pow(t, 4));
-        v.fromBufferAttribute(posAttr, i).sub(center).multiplyScalar(radius).add(center);
-        posAttr.setXYZ(i, v.x, v.y, v.z);
-      }
-
-      geo.computeVertexNormals();
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      return mesh;
+      modelObject.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+          if (child.material) {
+            if (child.material.map) {
+              child.material.map.colorSpace = THREE.SRGBColorSpace;
+            }
+            child.material.needsUpdate = true;
+          }
+        }
+      });
     }
 
-    function addNail(parent, tipPos, radius, rotX = 0.35, rotZ = 0) {
-      const nailGeo = new THREE.SphereGeometry(radius, 14, 12);
-      nailGeo.scale(0.95, 0.26, 1.25);
-      nailGeo.computeVertexNormals();
-      const nail = new THREE.Mesh(nailGeo, nailMat);
-      nail.position.set(tipPos[0], tipPos[1] + radius * 0.65, tipPos[2] + radius * 0.35);
-      nail.rotation.set(rotX, 0, rotZ);
-      nail.castShadow = true;
-      parent.add(nail);
-    }
-
-    function createOutstretchedHand(side) {
-      const baseX = side * 0.23;
-      const baseY = -0.24;
+    function buildHandController(side, loadedTemplate) {
+      const baseX = side * 0.25;
+      const baseY = -0.25;
       const baseZ = -0.46;
 
       const root = new THREE.Group();
       root.position.set(baseX, baseY, baseZ);
-      root.rotation.set(0.18, -side * 0.24, -side * 0.12);
+      root.rotation.set(0.16, -side * 0.2, -side * 0.1);
 
       const pivot = new THREE.Group();
       root.add(pivot);
 
-      // Forearm
-      const forearm = createOrganicTube(
-        [
-          [side * 0.055, -0.095, 0.36],
-          [side * 0.025, -0.04, 0.15],
-          [0, -0.008, -0.015]
-        ],
-        0.068,
-        0.052,
-        20,
-        18
-      );
-      pivot.add(forearm);
-
-      // Palm
-      const palmGeo = new THREE.SphereGeometry(0.068, 26, 22);
-      palmGeo.scale(1.1, 0.38, 1.25);
-      palmGeo.computeVertexNormals();
-      const palm = new THREE.Mesh(palmGeo, skinMat);
-      palm.position.set(0, -0.004, -0.105);
-      palm.castShadow = true;
-      palm.receiveShadow = true;
-      pivot.add(palm);
-
-      // Four spread, curved fingers + fingernails
-      const fingerSpecs = [
-        {
-          pts: [
-            [-side * 0.044, 0.002, -0.172],
-            [-side * 0.052, 0.006, -0.214],
-            [-side * 0.056, -0.006, -0.252],
-            [-side * 0.054, -0.024, -0.28]
-          ],
-          r0: 0.0135,
-          r1: 0.0095
-        },
-        {
-          pts: [
-            [-side * 0.015, 0.003, -0.178],
-            [-side * 0.018, 0.007, -0.224],
-            [-side * 0.02, -0.007, -0.265],
-            [-side * 0.019, -0.027, -0.294]
-          ],
-          r0: 0.0145,
-          r1: 0.01
-        },
-        {
-          pts: [
-            [side * 0.014, 0.001, -0.174],
-            [side * 0.018, 0.004, -0.216],
-            [side * 0.021, -0.01, -0.254],
-            [side * 0.02, -0.028, -0.28]
-          ],
-          r0: 0.0138,
-          r1: 0.0095
-        },
-        {
-          pts: [
-            [side * 0.041, -0.002, -0.164],
-            [side * 0.053, 0.001, -0.198],
-            [side * 0.059, -0.012, -0.228],
-            [side * 0.058, -0.028, -0.25]
-          ],
-          r0: 0.0118,
-          r1: 0.008
+      if (loadedTemplate) {
+        const clone = loadedTemplate.clone(true);
+        // Mirror across X for the left hand if needed
+        if (side < 0) {
+          clone.scale.x *= -1;
         }
-      ];
-
-      fingerSpecs.forEach(({ pts, r0, r1 }) => {
-        pivot.add(createOrganicTube(pts, r0, r1, 18, 14));
-        addNail(pivot, pts[pts.length - 1], r1 * 0.95, 0.35, 0);
-      });
-
-      // Thumb + thumbnail
-      const thumbPts = [
-        [-side * 0.058, -0.006, -0.098],
-        [-side * 0.082, 0.002, -0.138],
-        [-side * 0.088, -0.01, -0.175],
-        [-side * 0.078, -0.026, -0.202]
-      ];
-      pivot.add(createOrganicTube(thumbPts, 0.0165, 0.011, 18, 14));
-      addNail(pivot, thumbPts[thumbPts.length - 1], 0.0115, 0.3, side * -0.45);
+        pivot.add(clone);
+      } else {
+        // Fallback smooth hand if scene.gltf is not placed yet
+        const fallback = new THREE.Mesh(
+          new THREE.SphereGeometry(0.07, 20, 16),
+          new THREE.MeshStandardMaterial({ color: 0xd8a17e, roughness: 0.6 })
+        );
+        fallback.scale.set(1.0, 0.45, 1.4);
+        pivot.add(fallback);
+      }
 
       // Front hitbox for immediate contact on swing
       const hitboxMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.24, 0.2, 0.28),
+        new THREE.BoxGeometry(0.24, 0.22, 0.28),
         new THREE.MeshBasicMaterial({ visible: false })
       );
-      hitboxMesh.position.set(0, -0.01, -0.21);
+      hitboxMesh.position.set(0, -0.01, -0.14);
       pivot.add(hitboxMesh);
 
       return {
@@ -540,11 +327,32 @@
       };
     }
 
-    const handsGroup = new THREE.Group();
-    const leftHand = createOutstretchedHand(-1);
-    const rightHand = createOutstretchedHand(1);
-    handsGroup.add(leftHand.root, rightHand.root);
-    camera.add(handsGroup);
+    let leftHand = null;
+    let rightHand = null;
+
+    const loader = new GLTFLoader();
+    loader.load(
+      './male_hand_gltf/scene.gltf',
+      (gltf) => {
+        const handTemplate = gltf.scene;
+        normalizeHandScaleAndCenter(handTemplate, 0.28);
+
+        leftHand = buildHandController(-1, handTemplate);
+        rightHand = buildHandController(1, handTemplate);
+        handsGroup.add(leftHand.root, rightHand.root);
+
+        statusNote.textContent = 'Loaded male_hand_gltf/scene.gltf successfully.';
+      },
+      undefined,
+      () => {
+        leftHand = buildHandController(-1, null);
+        rightHand = buildHandController(1, null);
+        handsGroup.add(leftHand.root, rightHand.root);
+
+        statusNote.textContent =
+          'Could not find ./male_hand_gltf/scene.gltf yet (using placeholder). Extract male_hand_gltf.zip into ./male_hand_gltf/.';
+      }
+    );
 
     // --- UI & Input ---
     const overlay = document.getElementById('overlay');
@@ -588,7 +396,7 @@
     });
 
     function startSwing(hand) {
-      if (!isLocked) return;
+      if (!isLocked || !hand) return;
       hand.swinging = true;
       hand.swingProgress = 0;
       hand.hitConnectedThisSwing = false;
@@ -604,8 +412,8 @@
       timesGotHit++;
       gotHitCountEl.textContent = timesGotHit;
 
-      leftHand.bendDownAmount = Math.max(leftHand.bendDownAmount, 0.56);
-      rightHand.bendDownAmount = Math.max(rightHand.bendDownAmount, 0.56);
+      if (leftHand) leftHand.bendDownAmount = Math.max(leftHand.bendDownAmount, 0.56);
+      if (rightHand) rightHand.bendDownAmount = Math.max(rightHand.bendDownAmount, 0.56);
 
       camera.position.addScaledVector(knockbackDir, 0.5);
       camera.position.x = THREE.MathUtils.clamp(camera.position.x, -76, 76);
@@ -635,6 +443,8 @@
     const clock = new THREE.Clock();
 
     function updateHand(hand, dt) {
+      if (!hand) return;
+
       let swingPitch = 0;
       let swingForward = 0;
       let swingSide = 0;
@@ -658,6 +468,7 @@
             hitsLanded++;
             hitsCountEl.textContent = hitsLanded;
 
+            // Hitting hand bends downward on contact
             hand.bendDownAmount = 0.72;
 
             const pushDir = new THREE.Vector3()
