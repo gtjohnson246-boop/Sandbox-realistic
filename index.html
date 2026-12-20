@@ -3,13 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Basic 3D Sandbox</title>
+  <title>3D Hand Sandbox</title>
   <style>
     body {
       margin: 0;
       overflow: hidden;
       font-family: Arial, sans-serif;
       background: #000;
+      user-select: none;
     }
     #overlay {
       position: absolute;
@@ -18,7 +19,7 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: rgba(0, 0, 0, 0.55);
+      background: rgba(0, 0, 0, 0.6);
       color: #fff;
       text-align: center;
       cursor: pointer;
@@ -31,7 +32,7 @@
     #overlay p {
       margin: 4px 0;
       font-size: 1rem;
-      opacity: 0.9;
+      opacity: 0.92;
     }
     #crosshair {
       position: absolute;
@@ -41,22 +42,46 @@
       height: 8px;
       margin: -4px 0 0 -4px;
       border-radius: 50%;
-      background: rgba(255, 255, 255, 0.8);
+      background: rgba(255, 255, 255, 0.85);
       pointer-events: none;
       z-index: 5;
       display: none;
     }
+    #hud {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      color: #fff;
+      background: rgba(0, 0, 0, 0.45);
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      pointer-events: none;
+      z-index: 5;
+      display: none;
+    }
+    #hit-flash {
+      position: absolute;
+      inset: 0;
+      background: rgba(255, 40, 40, 0.28);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.12s ease-out;
+      z-index: 4;
+    }
   </style>
 </head>
-<body>
+<body oncontextmenu="return false;">
   <div id="overlay">
-    <h1>3D Sandbox</h1>
+    <h1>3D Hand Sandbox</h1>
     <p>Click to play</p>
-    <p><b>WASD</b> to move &bull; <b>Mouse</b> to look &bull; <b>Space</b> to jump &bull; <b>Esc</b> to unlock mouse</p>
+    <p><b>WASD</b> Move &bull; <b>Mouse/Mousepad</b> Look &amp; Aim Hands &bull; <b>Left/Right Click</b> Hit</p>
+    <p><b>Space</b> Jump &bull; <b>Esc</b> Unlock Mouse</p>
   </div>
   <div id="crosshair"></div>
+  <div id="hud">Hits Landed: <span id="hits-count">0</span> | Times Hit: <span id="got-hit-count">0</span></div>
+  <div id="hit-flash"></div>
 
-  <!-- Three.js from CDN -->
   <script type="importmap">
     {
       "imports": {
@@ -70,8 +95,8 @@
 
     // --- Scene, Camera, Renderer ---
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x87ceeb); // Sky blue
-    scene.fog = new THREE.Fog(0x87ceeb, 20, 80);
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.Fog(0x87ceeb, 25, 90);
 
     const camera = new THREE.PerspectiveCamera(
       75,
@@ -79,8 +104,8 @@
       0.1,
       1000
     );
-    camera.rotation.order = 'YXZ'; // Smooth FPS camera rotation
-    camera.position.set(0, 1.7, 5); // Eye height
+    camera.rotation.order = 'YXZ';
+    camera.position.set(0, 1.7, 7);
     scene.add(camera);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -90,19 +115,18 @@
     document.body.appendChild(renderer.domElement);
 
     // --- Lighting ---
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-    scene.add(ambientLight);
-
-    const sunLight = new THREE.DirectionalLight(0xffffff, 0.9);
-    sunLight.position.set(15, 25, 10);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+    const sunLight = new THREE.DirectionalLight(0xffffff, 0.95);
+    sunLight.position.set(15, 25, 12);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
     scene.add(sunLight);
 
-    // --- Map / Environment ---
-    const groundGeo = new THREE.PlaneGeometry(100, 100);
-    const groundMat = new THREE.MeshStandardMaterial({ color: 0x5c9e4f });
-    const ground = new THREE.Mesh(groundGeo, groundMat);
+    // --- Map Ground & Grid ---
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(100, 100),
+      new THREE.MeshStandardMaterial({ color: 0x5c9e4f })
+    );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);
@@ -111,59 +135,92 @@
     grid.position.y = 0.01;
     scene.add(grid);
 
-    // Simple blocks on the map for reference
-    const blockGeo = new THREE.BoxGeometry(2, 2, 2);
-    const blockColors = [0xd9534f, 0x5bc0de, 0xf0ad4e, 0x9b59b6];
-    const blockPositions = [
-      [0, 1, -6],
-      [6, 1, -4],
-      [-5, 1, -8],
-      [-8, 1, 2],
-      [8, 1, 5]
+    // --- Hittable Targets / Dummies on Map ---
+    const targets = [];
+    const targetColors = [0xe74c3c, 0x3498db, 0xf39c12, 0x9b59b6];
+    const targetSpawns = [
+      [0, 1, -4],
+      [5, 1, -5],
+      [-5, 1, -5],
+      [0, 1, -11]
     ];
 
-    blockPositions.forEach(([x, y, z], i) => {
-      const mat = new THREE.MeshStandardMaterial({
-        color: blockColors[i % blockColors.length]
+    targetSpawns.forEach(([x, y, z], idx) => {
+      const color = targetColors[idx % targetColors.length];
+      const mat = new THREE.MeshStandardMaterial({ color });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.0, 1.4), mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+
+      targets.push({
+        mesh,
+        baseColor: color,
+        velocity: new THREE.Vector3(),
+        flashTimer: 0,
+        attackCooldown: 1.5 + idx * 0.7
       });
-      const block = new THREE.Mesh(blockGeo, mat);
-      block.position.set(x, y, z);
-      block.castShadow = true;
-      block.receiveShadow = true;
-      scene.add(block);
     });
 
-    // --- Player Hands (Attached to Camera) ---
+    // --- Player Hands with Hitboxes ---
     const handsGroup = new THREE.Group();
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d });
     const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x2c3e50 });
 
-    function createHand(side) {
-      const hand = new THREE.Group();
+    function createPlayerHand(side) {
+      const root = new THREE.Group();
+      root.position.set(side * 0.42, -0.34, -0.52);
 
-      // Palm/hand block
-      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.3), skinMat);
-      palm.position.set(0, 0, -0.2);
-      hand.add(palm);
+      // Pivot at wrist so bending looks natural
+      const pivot = new THREE.Group();
+      root.add(pivot);
 
-      // Forearm/sleeve block
+      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.28), skinMat);
+      palm.position.set(0, 0, -0.22);
+      palm.castShadow = true;
+      pivot.add(palm);
+
       const arm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.45), sleeveMat);
-      arm.position.set(0, -0.02, 0.15);
-      hand.add(arm);
+      arm.position.set(0, -0.02, 0.14);
+      arm.castShadow = true;
+      pivot.add(arm);
 
-      hand.position.set(side * 0.42, -0.35, -0.55);
-      hand.rotation.set(0.15, side * -0.1, 0);
-      return hand;
+      // Hitbox object positioned right at the striking front of the hand
+      const hitboxMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.28, 0.34),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hitboxMesh.position.set(0, 0, -0.32);
+      pivot.add(hitboxMesh);
+
+      return {
+        side,
+        root,
+        pivot,
+        hitboxMesh,
+        swinging: false,
+        swingProgress: 0,
+        hitConnectedThisSwing: false,
+        bendDownAmount: 0 // Extra downward bend when hitting or getting hit
+      };
     }
 
-    const leftHand = createHand(-1);
-    const rightHand = createHand(1);
-    handsGroup.add(leftHand, rightHand);
+    const leftHand = createPlayerHand(-1);
+    const rightHand = createPlayerHand(1);
+    handsGroup.add(leftHand.root, rightHand.root);
     camera.add(handsGroup);
 
-    // --- Controls (Pointer Lock + Keyboard) ---
+    // --- HUD & Hit Feedback ---
     const overlay = document.getElementById('overlay');
     const crosshair = document.getElementById('crosshair');
+    const hud = document.getElementById('hud');
+    const hitFlash = document.getElementById('hit-flash');
+    const hitsCountEl = document.getElementById('hits-count');
+    const gotHitCountEl = document.getElementById('got-hit-count');
+
+    let hitsLanded = 0;
+    let timesGotHit = 0;
     let isLocked = false;
 
     overlay.addEventListener('click', () => {
@@ -174,10 +231,14 @@
       isLocked = document.pointerLockElement === document.body;
       overlay.style.display = isLocked ? 'none' : 'flex';
       crosshair.style.display = isLocked ? 'block' : 'none';
+      hud.style.display = isLocked ? 'block' : 'none';
     });
 
+    // --- Mouse / Mousepad Look & Hand Aim Offset ---
     let yaw = 0;
     let pitch = 0;
+    let handAimX = 0;
+    let handAimY = 0;
     const mouseSensitivity = 0.0022;
 
     document.addEventListener('mousemove', (e) => {
@@ -187,29 +248,130 @@
       pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, pitch));
       camera.rotation.y = yaw;
       camera.rotation.x = pitch;
+
+      // Subtle hand tracking with mouse/mousepad movement
+      handAimX = THREE.MathUtils.clamp(handAimX + e.movementX * 0.00045, -0.12, 0.12);
+      handAimY = THREE.MathUtils.clamp(handAimY - e.movementY * 0.00045, -0.09, 0.09);
     });
 
+    function startSwing(hand) {
+      if (!isLocked) return;
+      hand.swinging = true;
+      hand.swingProgress = 0;
+      hand.hitConnectedThisSwing = false;
+    }
+
+    document.addEventListener('mousedown', (e) => {
+      if (!isLocked) return;
+      if (e.button === 0) startSwing(rightHand); // Left click -> right hand
+      if (e.button === 2) startSwing(leftHand);  // Right click -> left hand
+    });
+
+    function triggerPlayerGotHit(knockbackDir) {
+      timesGotHit++;
+      gotHitCountEl.textContent = timesGotHit;
+
+      // Lesson 1: If you're the one getting hit, your hands bend down a little bit
+      leftHand.bendDownAmount = Math.max(leftHand.bendDownAmount, 0.55);
+      rightHand.bendDownAmount = Math.max(rightHand.bendDownAmount, 0.55);
+
+      // Small pushback & red flash
+      camera.position.addScaledVector(knockbackDir, 0.55);
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -49, 49);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -49, 49);
+
+      hitFlash.style.opacity = '1';
+      setTimeout(() => {
+        hitFlash.style.opacity = '0';
+      }, 120);
+    }
+
+    // --- Keyboard Controls ---
     const keys = {};
     document.addEventListener('keydown', (e) => (keys[e.code] = true));
     document.addEventListener('keyup', (e) => (keys[e.code] = false));
 
-    // --- Player Physics & Movement ---
+    // --- Physics & Game Loop ---
     let velocityY = 0;
     const gravity = -20;
     const jumpStrength = 7.5;
     const moveSpeed = 6;
     const eyeHeight = 1.7;
     let onGround = true;
-
     let bobTime = 0;
+
+    const handBox = new THREE.Box3();
+    const targetBox = new THREE.Box3();
     const clock = new THREE.Clock();
+
+    function updateHand(hand, dt) {
+      let swingPitch = 0;
+      let swingForward = 0;
+      let swingSide = 0;
+
+      if (hand.swinging) {
+        hand.swingProgress += dt * 5.2;
+        const t = Math.min(hand.swingProgress, 1);
+        const arc = Math.sin(t * Math.PI);
+
+        swingPitch = -arc * 0.65;
+        swingForward = -arc * 0.35;
+        swingSide = -hand.side * arc * 0.14;
+
+        // Immediate hitbox contact check during active swing
+        camera.updateMatrixWorld();
+        handBox.setFromObject(hand.hitboxMesh);
+
+        for (const target of targets) {
+          targetBox.setFromObject(target.mesh);
+          if (handBox.intersectsBox(targetBox)) {
+            if (!hand.hitConnectedThisSwing) {
+              hand.hitConnectedThisSwing = true;
+              hitsLanded++;
+              hitsCountEl.textContent = hitsLanded;
+
+              // Lesson 1: Hitting hand bends down a bit upon contact
+              hand.bendDownAmount = 0.72;
+
+              // Knockback & hit flash on the target
+              const pushDir = new THREE.Vector3()
+                .subVectors(target.mesh.position, camera.position)
+                .setY(0)
+                .normalize();
+              target.velocity.addScaledVector(pushDir, 7.5);
+              target.flashTimer = 0.16;
+              target.mesh.material.color.setHex(0xffffff);
+            }
+          }
+        }
+
+        if (t >= 1) {
+          hand.swinging = false;
+          hand.swingProgress = 0;
+        }
+      }
+
+      // Smoothly relax downward bend back to 0
+      hand.bendDownAmount = THREE.MathUtils.lerp(hand.bendDownAmount, 0, dt * 9);
+
+      // Relax mouse/mousepad hand aim offset gently toward center
+      handAimX = THREE.MathUtils.lerp(handAimX, 0, dt * 4);
+      handAimY = THREE.MathUtils.lerp(handAimY, 0, dt * 4);
+
+      hand.root.position.x = hand.side * 0.42 + handAimX + swingSide;
+      hand.root.position.y = -0.34 + handAimY - hand.bendDownAmount * 0.14;
+      hand.root.position.z = -0.52 + swingForward;
+
+      // Positive X rotation bends the front of the hand downward in Three.js camera space
+      hand.pivot.rotation.x = swingPitch + hand.bendDownAmount * 0.65;
+      hand.pivot.rotation.y = -hand.side * 0.12 - handAimX * 0.8;
+    }
 
     function animate() {
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
 
       if (isLocked) {
-        // Calculate horizontal forward & right vectors from camera yaw
         const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
         const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
         const moveDir = new THREE.Vector3();
@@ -225,11 +387,9 @@
           camera.position.add(moveDir);
         }
 
-        // Keep player inside the 100x100 map bounds
         camera.position.x = THREE.MathUtils.clamp(camera.position.x, -49, 49);
         camera.position.z = THREE.MathUtils.clamp(camera.position.z, -49, 49);
 
-        // Jumping & Gravity
         if (keys['Space'] && onGround) {
           velocityY = jumpStrength;
           onGround = false;
@@ -243,21 +403,53 @@
           onGround = true;
         }
 
-        // Simple hand bobbing while walking
         if (isMoving && onGround) {
           bobTime += dt * 10;
-          handsGroup.position.y = Math.sin(bobTime) * 0.025;
-          handsGroup.position.x = Math.cos(bobTime * 0.5) * 0.015;
+          handsGroup.position.y = Math.sin(bobTime) * 0.02;
+          handsGroup.position.x = Math.cos(bobTime * 0.5) * 0.012;
         } else {
           handsGroup.position.y = THREE.MathUtils.lerp(handsGroup.position.y, 0, dt * 8);
           handsGroup.position.x = THREE.MathUtils.lerp(handsGroup.position.x, 0, dt * 8);
         }
       }
 
+      updateHand(leftHand, dt);
+      updateHand(rightHand, dt);
+
+      // Update targets (knockback damping, hit flash, and close-range counter-hits)
+      for (const target of targets) {
+        if (target.flashTimer > 0) {
+          target.flashTimer -= dt;
+          if (target.flashTimer <= 0) {
+            target.mesh.material.color.setHex(target.baseColor);
+          }
+        }
+
+        target.mesh.position.addScaledVector(target.velocity, dt);
+        target.velocity.multiplyScalar(Math.pow(0.04, dt));
+        target.mesh.position.x = THREE.MathUtils.clamp(target.mesh.position.x, -48, 48);
+        target.mesh.position.z = THREE.MathUtils.clamp(target.mesh.position.z, -48, 48);
+
+        if (isLocked) {
+          target.attackCooldown -= dt;
+          const horizDist = Math.hypot(
+            target.mesh.position.x - camera.position.x,
+            target.mesh.position.z - camera.position.z
+          );
+          if (horizDist < 2.3 && target.attackCooldown <= 0) {
+            target.attackCooldown = 2.0;
+            const knockDir = new THREE.Vector3()
+              .subVectors(camera.position, target.mesh.position)
+              .setY(0)
+              .normalize();
+            triggerPlayerGotHit(knockDir);
+          }
+        }
+      }
+
       renderer.render(scene, camera);
     }
 
-    // Handle window resizing
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
